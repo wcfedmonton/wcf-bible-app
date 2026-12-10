@@ -1,13 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
 
-function knownRegression() {
-	test.fail(
-		process.env.PERSISTENCE_STRICT !== '1',
-		'Known verse-set persistence regression from TEST_PLAN.md'
-	);
-}
-
 test('a successful set creation persists across reload (SET-01)', async ({ page }) => {
 	const { readSets } = await openEditor(page);
 	const saved = page.waitForResponse(
@@ -32,8 +25,6 @@ for (const failCreateWith of [400, 401, 403, 409, 500, 503]) {
 		const response = await saved;
 		const storedSets = await readSets();
 		expect(storedSets).toEqual([seed]);
-
-		knownRegression();
 		expect.soft(response.ok(), 'the proxy must preserve failure').toBe(false);
 		await expect.soft(page.getByText('Untitled', { exact: true }).first()).toBeHidden();
 		await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
@@ -60,8 +51,6 @@ for (const failVerseWriteAt of [undefined, 2]) {
 		// The three row buttons currently share an aria-label. The first moves the verse up.
 		await middleVerse.getByRole('button', { name: 'verse set action' }).first().click();
 		await expect.poll(() => writes.length).toBeGreaterThan(0);
-
-		knownRegression();
 		if (failVerseWriteAt) {
 			await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 		}
