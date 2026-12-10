@@ -3,6 +3,8 @@ import { YVP_APP_KEY, API_BIBLE_APP_KEY } from '$env/static/private';
 
 import { parseQuery, getUSFMReferences, type OSISReference } from '$lib/shared/format';
 
+import { cleanT4TVerse } from './t4tText';
+
 import YVTranslationsMap from '../shared/YVTranslations.json' with { type: 'json' };
 import APIBibleTranslationsMap from '../shared/APIBibleTranslations.json' with { type: 'json' };
 
@@ -161,7 +163,10 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 
 	const verses: Verse[] = Array.from({ length: verseReferences.length }, (_, i) => ({
 		id: parseInt(verseReferences[i].split('.')[2]),
-		text: verseTextMap[verseReferences[i]]
+		text:
+			translation === 'T4T'
+				? cleanT4TVerse(verseTextMap[verseReferences[i]])
+				: verseTextMap[verseReferences[i]]
 	})).filter((v) => v.text);
 
 	return verses;
