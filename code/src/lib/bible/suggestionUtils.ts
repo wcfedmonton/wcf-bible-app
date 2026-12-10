@@ -17,7 +17,9 @@ export async function generateAutoSuggestions(
 
 	// A book abbreviation in a quote (such as "so") is not a chapter reference.
 	const bookOnly = parsed[0]?.value.toLowerCase() === userInput.trim().toLowerCase();
-	const hasChapter = entities.some((entity) => entity.passages[0]?.start.c !== undefined);
+	const hasChapter = entities.some(
+		(entity: { passages: { start: { c?: number } }[] }) => entity.passages[0]?.start.c !== undefined
+	);
 	if (!bookOnly && !hasChapter) {
 		const params = new URLSearchParams({ query: userInput });
 		if (translation) params.set('translation', translation);
