@@ -218,8 +218,21 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none"
+					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none [&::-webkit-search-cancel-button]:hidden"
 				/>
+				{#if query && !opening}
+					<button
+						type="button"
+						aria-label="Clear search"
+						onclick={() => {
+							resetSearch();
+							input.focus();
+						}}
+						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-xl leading-none text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
+					>
+						<span aria-hidden="true">×</span>
+					</button>
+				{/if}
 				<span class="text-xs" aria-label="Translation">{translation}</span>
 			</div>
 		</header>

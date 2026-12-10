@@ -109,6 +109,10 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	await searchButton(page).click();
 	await control(page).fill('Genesis 1:1');
 	await expect(page.getByText('No verses found in NIV.')).toBeVisible();
+	await page.getByRole('button', { name: 'Clear search' }).click();
+	await expect(control(page)).toBeEmpty();
+	await expect(control(page)).toBeFocused();
+	await expect(page.getByText('No verses found in NIV.')).toBeHidden();
 	await control(page).press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
