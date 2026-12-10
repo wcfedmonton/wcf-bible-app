@@ -56,3 +56,5 @@ Playwright starts SvelteKit with local Bible and gateway fixtures. The suite use
 The search loading regressions in [the test plan](../TEST_PLAN.md) are expected failures after the browser reaches the loading state. Healthy lookups and failure-case setup must still pass. The recovery checks require the spinner to clear within five seconds, a visible error, and a successful in-page retry. Set `SEARCH_STRICT=1` to surface those failures as a nonzero test result. Remove the expected-failure annotation when the recovery behavior is fixed.
 
 Run `npm run test:unit` for the Bible reference parser and OSIS-to-USFM mapping tests. They use Node's test runner and the existing TypeScript loader.
+
+Use `npm run test:browser -- bible-provider` to run the Bible provider and initial page-load cases. Set `PROVIDER_STRICT=1` to surface the known failures in that suite.
