@@ -61,3 +61,20 @@ Each row specifies a set of cases to implement independently. Use unit tests for
 - Seed two accounts, empty and populated sets, missing verses, distinct translations for the same verse, nonconsecutive order IDs, and concurrent sessions. Reset gateway state between cases. Record writes by set ID and order ID, and verify persisted reads after failures.
 - Agree on request deadlines, supported reference syntax, missing/partial results, duplicate set/verse rules, file limits, and concurrent edit semantics as the affected tests are written. The matrix proposes recovery and consistency requirements where the current code has no explicit product behavior.
 - For each regression, record the failing fixture and observed behavior, then verify the same case passes after the fix. Keep unresolved findings linked to their test IDs. Completion means every matrix row has automated coverage or a documented manual check with a reason, every P0 regression passes in CI, and any remaining isolated-environment checks have a recorded result or blocker.
+
+## Automated coverage added
+
+| Plan area | Test files |
+| --- | --- |
+| Search recovery and successful lookup | [search-loading.spec.ts](code/tests/browser/search-loading.spec.ts) |
+| Provider routing, fallback, API validation, and initial page load | [bible-provider.spec.ts](code/tests/browser/bible-provider.spec.ts) |
+| Reference parsing and canonical mappings | [bible-format.test.ts](code/tests/unit/bible-format.test.ts) |
+| Search ordering, presentation navigation, and narrow layout | [search-presentation.spec.ts](code/tests/browser/search-presentation.spec.ts) |
+| Set creation, reorder consistency, and write rejection | [set-persistence.spec.ts](code/tests/browser/set-persistence.spec.ts) |
+| Exported JSON and import recovery | [set-file.spec.ts](code/tests/browser/set-file.spec.ts) |
+| Email forms, guest redirects, logout, and OAuth rejection | [auth-session.spec.ts](code/tests/browser/auth-session.spec.ts) |
+| Set access boundary and unavailable email export | [set-access.spec.ts](code/tests/browser/set-access.spec.ts) |
+
+These suites cover representative cases from the matrix. Coverage still includes local fixtures for Bible, identity, and persistence behavior. Expand the remaining parameter and concurrency cases, verify real service contracts in isolated environments, and add Firefox and WebKit coverage before calling the full matrix complete.
+
+See [browser and unit test commands](code/README.md) to surface documented failures in strict mode. Normal CI checks healthy cases and test setup, and flags a known regression that starts passing so its expected-failure annotation can be removed.

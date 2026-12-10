@@ -66,3 +66,5 @@ Use `npm run test:browser -- set-file` for JSON download and import coverage. Se
 Use `npm run test:browser -- auth-session` to run client authentication and session navigation cases. Set `AUTH_STRICT=1` to surface known sign-in recovery failures.
 
 Use `npm run test:browser -- search-presentation` for search ordering and presentation controls. Set `PRESENTATION_STRICT=1` to surface known failures in those interactions.
+
+Use `npm run test:browser -- set-access` for the set access boundary and unavailable email-export cases. Set `ACCESS_STRICT=1` to surface the known failures.
