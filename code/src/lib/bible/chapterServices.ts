@@ -5,10 +5,6 @@ import type { BibleTranslation, Verse } from '$lib/server/bible';
 
 type FetchChapterParams = {
 	input: string;
-	verseData: Verse[];
-	verseLimit: number;
-	verseReference: string;
-	selectedVerseIndex: number;
 	translation: BibleTranslation;
 	fetch?: typeof globalThis.fetch; // a 'fetch' field is included because a different 'fetch' fn is used on the server
 };
@@ -51,33 +47,17 @@ export async function fetchChapter(
 	const osis = parseQuery(options.input)!;
 	if (!osis) return;
 
-	const fetchFn = options.fetch ?? fetch;
-	let { verseData, verseLimit, verseReference, selectedVerseIndex } = options;
-
-	const params = new URLSearchParams({
-		query: `${osis.book}.${osis.chapter}`, // normalize the query to increase cache hits
-		translation: options.translation
-	});
-
-	const res = await fetchFn(`api/verses?${params.toString()}`);
-	const resolved = await res.json();
-
-	verseData = resolved.verses.length === 0 ? verseData : resolved.verses;
-	verseLimit = resolved.verses.length === 0 ? verseLimit : resolved.numVerses;
-	selectedVerseIndex =
-		resolved.verses.length === 0
-			? selectedVerseIndex
-			: verseData.findIndex((verse) => `${verse.id}` === `${osis.selectedVerse}`);
-
-	// if the verse the user was looking for doesn't exist in the selected translation, default to the first verse
-	if (selectedVerseIndex === -1) {
-		selectedVerseIndex = 0;
-	}
-
-	verseReference =
-		resolved.verses.length === 0
-			? verseReference
-			: getVerseReference(verseData, osis, selectedVerseIndex);
+	const { verses: verseData, numVerses: verseLimit } = await fetchChapterVerses(
+		osis,
+		options.translation,
+		options.fetch
+	);
+	if (!verseData.length) return;
+	const selectedVerseIndex = Math.max(
+		verseData.findIndex((verse) => Number(verse.id) === osis.selectedVerse),
+		0
+	);
+	const verseReference = getVerseReference(verseData, osis, selectedVerseIndex);
 
 	return {
 		osis,

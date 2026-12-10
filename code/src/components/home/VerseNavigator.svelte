@@ -8,6 +8,7 @@
 	const translations = getTranslations();
 
 	let open = $state(false);
+	let translationError = $state(false);
 
 	const navigatingSet = $derived(getContext<ContextValue<boolean>>('navigatingSet'));
 </script>
@@ -104,25 +105,21 @@
 										class="w-full text-left px-2 py-1 text-sm text-[#d3413f] hover:bg-[#d3413f2e]/50 cursor-pointer"
 										onclick={async () => {
 											open = false;
-											dataState.translation = translation;
+											translationError = false;
 
-											if (navigatingSet.value) {
-												const { text } = await fetchVerse(
-													dataState.verseReference,
-													dataState.translation
-												);
-
-												// note that changes are only for the client's convience; they don't
-												// persist upon navigation
-												dataState.verseData[dataState.selectedVerseIndex].text = text;
-												dataState.verseData[dataState.selectedVerseIndex].translation = translation;
-											} else {
-												fetchChapterData(dataState.verseReference, dataState.selectedTranslation);
-												dataState.verseReference = getVerseReference(
-													dataState.verseData,
-													dataState.osis,
-													dataState.selectedVerseIndex
-												);
+											try {
+												if (navigatingSet.value) {
+													const verse = dataState.verseData[dataState.selectedVerseIndex];
+													const updated = await fetchVerse(verse.verseReference, translation);
+													if (!updated) throw new Error('Verse is unavailable');
+													verse.text = updated.text;
+													verse.translation = translation;
+													dataState.translation = translation;
+												} else {
+													await fetchChapterData(dataState.verseReference, translation);
+												}
+											} catch {
+												translationError = true;
 											}
 										}}
 									>
@@ -135,6 +132,9 @@
 				</div>
 
 				<div class="w-(100%) pt-4">
+					{#if translationError}
+						<p role="alert" class="mb-3 text-extra_light_grey">Could not load that translation.</p>
+					{/if}
 					<h3 class="font-serif text-2xl">
 						{dataState.verseData[dataState.selectedVerseIndex]?.text}
 					</h3>

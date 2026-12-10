@@ -57,10 +57,19 @@ test('returns a structured provider error when NIV has no fallback edition (BIBL
 	const response = await request.get(query + 'NIV', {
 		headers: { cookie: 'fixture-bible=unavailable' }
 	});
-	knownRegression();
-	expect.soft([502, 503]).toContain(response.status());
-	expect.soft(response.headers()['content-type']).toContain('application/json');
-	expect.soft(response.headers()['cache-control'] ?? '').not.toContain('public');
+	expect(response.status()).toBe(503);
+	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(await response.json()).toMatchObject({
+		code: 'BIBLE_PROVIDER_UNAVAILABLE',
+		message: expect.any(String)
+	});
+});
+
+test('returns a structured error when API.Bible declines the request', async ({ request }) => {
+	const response = await request.get(query + 'NLT');
+	expect(response.status()).toBe(503);
+	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(await response.json()).toMatchObject({ code: 'BIBLE_PROVIDER_UNAVAILABLE' });
 });
 
 test('does not let a stalled passage hold the whole chapter (SEARCH-03)', async ({ request }) => {
@@ -81,7 +90,6 @@ for (const parameters of [
 ]) {
 	test(`rejects invalid verse lookup parameters ${parameters} (BIBLE-04)`, async ({ request }) => {
 		const response = await request.get(`/api/verses?${parameters}`);
-		knownRegression();
 		expect.soft(response.status()).toBe(400);
 		expect.soft(response.headers()['content-type']).toContain('application/json');
 		expect.soft(response.headers()['cache-control'] ?? '').not.toContain('public');
@@ -127,10 +135,19 @@ test('keeps the home shell available after an initial provider outage (PRESENT-0
 }) => {
 	await page.context().addCookies([{ name: 'fixture-bible', value: 'unavailable', url: baseURL! }]);
 	const response = await page.goto('/');
-	knownRegression();
-	expect.soft(response?.ok()).toBe(true);
-	await expect
-		.soft(page.getByRole('button', { name: 'Search by verse or phrase...' }))
-		.toBeVisible();
-	await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
+	expect(response?.ok()).toBe(true);
+	const unavailable = page
+		.getByRole('alert')
+		.filter({ hasText: 'The opening verse is unavailable' });
+	await expect(unavailable).toBeVisible();
+	await page.getByLabel('Search translation').selectOption('NKJV');
+	await page.getByRole('button', { name: 'Search by verse or phrase...' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('searchbox').fill('John 3:1');
+	const result = dialog.getByRole('button', { name: 'John 3:1' });
+	await expect(result).toContainText('Fixture API.Bible verse');
+	await result.click();
+	await expect(dialog).toBeHidden();
+	await expect(unavailable).toBeHidden();
+	await expect(page.getByRole('heading', { name: 'John 3:1' })).toBeVisible();
 });

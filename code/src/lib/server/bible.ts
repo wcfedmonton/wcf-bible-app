@@ -10,6 +10,15 @@ export type BibleTranslation =
 	| keyof typeof YVTranslationsMap
 	| keyof typeof APIBibleTranslationsMap;
 
+export class BibleProviderError extends Error {}
+
+export function isBibleTranslation(value: string | null): value is BibleTranslation {
+	return (
+		value !== null &&
+		(Object.hasOwn(YVTranslationsMap, value) || Object.hasOwn(APIBibleTranslationsMap, value))
+	);
+}
+
 export type Verse = {
 	id?: number;
 	text: string;
@@ -35,7 +44,7 @@ export async function getVerses(query: string, translation: BibleTranslation) {
 
 	if (!osis) return [];
 
-	return translation in YVTranslationsMap
+	return Object.hasOwn(YVTranslationsMap, translation)
 		? queryYVP(osis, translation)
 		: queryAPIBible(osis, translation);
 }
@@ -75,18 +84,39 @@ async function queryYVP(osis: OSISReference, translation: BibleTranslation) {
 	// Promise.allSettled is used instead of Promise.all because if one of the requests using the
 	// latter fails (typically because the verse is not available in the selected translation),
 	// an error response is returned. the former allows us to verify the result of each request
-	const responses = (await Promise.allSettled(verseRequests))
-		.filter((r) => r.status === 'fulfilled')
-		.map((r) => r.value);
+	const verses: Verse[] = [];
+	const failures: Record<string, number> = {};
+	for (const response of await Promise.allSettled(verseRequests)) {
+		if (response.status === 'fulfilled') {
+			const { id, content } = response.value ?? {};
+			const verseId = typeof id === 'string' ? Number(id.split('.')[2]) : NaN;
+			if (Number.isInteger(verseId) && typeof content === 'string' && content.trim()) {
+				verses.push({ id: verseId, text: content });
+			}
+			continue;
+		}
 
-	const verses: Verse[] = Array.from({ length: responses.length }, (_, i) => ({
-		id: parseInt(responses[i].id.split('.')[2]),
-		text: responses[i].content
-	})).filter((v) => v.text);
+		// The SDK attaches the HTTP status to its errors. Transport failures have no status.
+		const status = response.reason?.status;
+		const key = typeof status === 'number' ? String(status) : 'no-status';
+		failures[key] = (failures[key] ?? 0) + 1;
+	}
+
+	if (Object.keys(failures).length || !verses.length) {
+		console.warn('YouVersion passage lookup incomplete', {
+			translation,
+			book: osis.book,
+			chapter: osis.chapter,
+			failedByStatus: failures,
+			usableVerses: verses.length
+		});
+	}
 
 	if (verses.length === 0) {
-		// attempt to fetch data from API.Bible in the case of a failure
-		return queryAPIBible(osis, translation);
+		if (Object.hasOwn(APIBibleTranslationsMap, translation)) {
+			return queryAPIBible(osis, translation);
+		}
+		throw new BibleProviderError('No usable verses from YouVersion');
 	}
 
 	return verses;
@@ -118,19 +148,32 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 		'&include-verse-spans=false&use-org-id=false';
 	const requestUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${verseRange}?${queryParams}`;
 
-	const res = await fetch(requestUrl, {
-		headers: {
-			'api-key': API_BIBLE_APP_KEY,
-			accept: 'application/json'
-		}
-	});
-	const resolved = (await res.json()).data.content;
-
-	// parse the verse number and text from each verse object in the response
 	const verseTextMap = Object.fromEntries(verseReferences.map((key) => [key, '']));
-	resolved.forEach((verseObj: { items: VerseItem[] }) =>
-		processVerseObject(verseObj, verseTextMap)
-	);
+	let upstreamStatus: number | null = null;
+	try {
+		const response = await fetch(requestUrl, {
+			headers: {
+				'api-key': API_BIBLE_APP_KEY,
+				accept: 'application/json'
+			},
+			signal: AbortSignal.timeout(5_000)
+		});
+		upstreamStatus = response.status;
+		if (!response.ok) throw new Error('Unsuccessful upstream response');
+		const payload = await response.json();
+		if (!Array.isArray(payload?.data?.content)) throw new Error('Invalid upstream response');
+		for (const verseObject of payload.data.content) {
+			processVerseObject(verseObject, verseTextMap);
+		}
+	} catch {
+		console.warn('API.Bible passage lookup failed', {
+			translation,
+			book: osis.book,
+			chapter: osis.chapter,
+			upstreamStatus
+		});
+		throw new BibleProviderError('Could not load verses from API.Bible');
+	}
 
 	const verses: Verse[] = Array.from({ length: verseReferences.length }, (_, i) => ({
 		id: parseInt(verseReferences[i].split('.')[2]),
