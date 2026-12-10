@@ -40,16 +40,6 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		}
 		return Response.json({ suggestions: [...suggestions] });
 	} catch {
-		const suggestions = findKeywordMatches(query, translation, editions);
-		if (suggestions.length) return Response.json({ suggestions });
-
-		return Response.json(
-			{
-				suggestions: [],
-				code: 'BIBLE_SEARCH_UNAVAILABLE',
-				message: 'Topic search is temporarily unavailable. Try a verse reference or a quote.'
-			},
-			{ status: 502 }
-		);
+		return Response.json({ suggestions: findKeywordMatches(query, translation, editions) });
 	}
 };

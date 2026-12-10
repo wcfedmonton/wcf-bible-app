@@ -258,11 +258,12 @@ test('retains a valid phrase result beside an unmapped book (BIBLE-04)', async (
 	expect(await response.json()).toEqual({ suggestions: ['John 3:16'] });
 });
 
-test('reports a phrase provider outage distinctly from no matches (BIBLE-04)', async ({
+test('returns no matches when topic search fails and local search finds nothing (BIBLE-04)', async ({
 	request
 }) => {
 	const response = await request.get('/api/references?query=fixture%20unavailable');
-	expect(response.status()).toBeGreaterThanOrEqual(500);
+	expect(response.ok()).toBe(true);
+	expect(await response.json()).toEqual({ suggestions: [] });
 });
 
 test('loads and reloads the initial verse (PRESENT-01)', async ({ page }) => {

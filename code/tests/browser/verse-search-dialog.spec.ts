@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openEditor } from '../fixtures/editor';
 
 async function openSearchDialog(page: Page) {
 	await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -25,11 +26,29 @@ test('shows the successful previews for “be still?” when one preview fails',
 	await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
-test('shows a neutral message for a successful search with no matches', async ({ page }) => {
+test('shows no results for a phrase without matches even when topic search is unavailable', async ({
+	page
+}) => {
 	const dialog = await openSearchDialog(page);
-	await dialog.getByRole('searchbox').fill('unmatched fixture wording');
+	await dialog.getByRole('searchbox').fill('fixture unavailable');
 	await expect(dialog.getByRole('status')).toHaveText('No results found.');
 	await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('shows the same empty message for phrase and reference searches in the verse-set editor', async ({
+	page
+}) => {
+	await openEditor(page);
+	const input = page.getByRole('textbox');
+	await input.fill('fixture unavailable');
+	await input.press('Enter');
+	await expect(page.getByRole('status')).toHaveText('No results found.');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+
+	await input.fill('John 3:37');
+	await input.press('Enter');
+	await expect(page.getByText('RESULTS FOR "JOHN 3:37"', { exact: true })).toBeVisible();
+	await expect(page.getByRole('status')).toHaveText('No results found.');
 });
 
 test('uses local word matches when topic search is unavailable', async ({ request }) => {

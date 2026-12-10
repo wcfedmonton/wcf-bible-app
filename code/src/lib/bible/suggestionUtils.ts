@@ -29,18 +29,14 @@ export async function generateAutoSuggestions(
 		const searchSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]);
 		try {
 			const res = await fetch(`/api/references?${params.toString()}`, { signal: searchSignal });
-			const { suggestions, code, message } = await res.json();
-			if (code === 'BIBLE_SEARCH_UNAVAILABLE' && typeof message === 'string') {
-				throw new VerseSearchUnavailableError(message);
-			}
+			const { suggestions } = await res.json();
 			if (!res.ok || !Array.isArray(suggestions)) throw new Error('Invalid search response');
 			return suggestions.filter(
 				(suggestion: unknown): suggestion is string =>
 					typeof suggestion === 'string' && parseQuery(suggestion) !== null
 			);
-		} catch (error) {
+		} catch {
 			signal?.throwIfAborted();
-			if (error instanceof VerseSearchUnavailableError) throw error;
 			throw new VerseSearchUnavailableError('Verse search is temporarily unavailable. Try again.');
 		}
 	}

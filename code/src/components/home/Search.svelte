@@ -184,7 +184,7 @@
 
 <dialog
 	bind:this={dialog}
-	aria-labelledby="verse-search-title"
+	aria-label="Verse search"
 	oncancel={(event) => {
 		event.preventDefault();
 		if (!opening) closeSearch();
@@ -192,18 +192,15 @@
 	class="fixed inset-x-0 top-0 mx-auto my-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-[#191919] text-[#eee8e8] backdrop:bg-black/75 sm:top-[7dvh] sm:h-[82dvh] sm:w-[min(44rem,calc(100%-2rem))] sm:rounded-lg sm:border sm:border-border_accent sm:shadow-2xl"
 >
 	<div class="flex h-full flex-col">
-		<header class="border-b border-border_accent px-5 pt-5 pb-4 sm:px-7">
-			<div class="mb-4 flex items-center justify-between gap-4">
-				<h2 id="verse-search-title" class="font-serif text-2xl">Search the Bible</h2>
-				<button
-					type="button"
-					aria-label="Close search"
-					disabled={opening}
-					onclick={closeSearch}
-					class="grid size-9 cursor-pointer place-items-center rounded text-xl text-light_grey hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50"
-					><span aria-hidden="true">×</span></button
-				>
-			</div>
+		<header class="flex flex-col gap-1 border-b border-border_accent px-5 pt-1 pb-4 sm:px-7">
+			<button
+				type="button"
+				aria-label="Close search"
+				disabled={opening}
+				onclick={closeSearch}
+				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xl text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
+				><span aria-hidden="true">×</span></button
+			>
 			<div
 				class="flex items-center gap-3 rounded border border-border_accent bg-[#232323] px-3 text-light_grey focus-within:border-[#e05250]"
 			>
