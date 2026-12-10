@@ -2,7 +2,7 @@ import type { RequestHandler } from './$types';
 import { z } from 'zod';
 import { proxySetRequest } from '$lib/server/setGateway';
 
-const key = z.object({ verseSetId: z.string().min(1), orderId: z.number().int().positive() });
+const key = z.object({ verseSetId: z.string().min(1), orderId: z.number().finite() });
 const verse = key.extend({
 	text: z.string(),
 	translation: z.string().min(1),
