@@ -58,3 +58,5 @@ The search loading regressions in [the test plan](../TEST_PLAN.md) are expected 
 Run `npm run test:unit` for the Bible reference parser and OSIS-to-USFM mapping tests. They use Node's test runner and the existing TypeScript loader.
 
 Use `npm run test:browser -- bible-provider` to run the Bible provider and initial page-load cases. Set `PROVIDER_STRICT=1` to surface the known failures in that suite.
+
+Use `npm run test:browser -- set-persistence` to run the set editor against a stateful gateway fixture. Set `PERSISTENCE_STRICT=1` to surface known write and reorder failures.

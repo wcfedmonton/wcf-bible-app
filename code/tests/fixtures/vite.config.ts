@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, mergeConfig } from 'vite';
 import appConfig from '../../vite.config';
 import { installApiBibleFixture } from './api-bible';
+import { createGatewayFixture } from './gateway';
 
 export default defineConfig(
 	mergeConfig(appConfig, {
@@ -28,17 +29,10 @@ export default defineConfig(
 				configureServer(server) {
 					const restoreFetch = installApiBibleFixture();
 					server.httpServer?.once('close', restoreFetch);
+					const gateway = createGatewayFixture();
 					server.middlewares.use((request, response, next) => {
-						if (
-							request.method === 'GET' &&
-							request.url === '/__test/gateway/users/test-user/sets'
-						) {
-							response.setHeader('Content-Type', 'application/json');
-							response.end(
-								JSON.stringify([
-									{ id: 'test-set', name: 'Fixture set', lastEdited: 'Dec 10, 2026', verses: [] }
-								])
-							);
+						if (request.url?.startsWith('/__test/gateway/')) {
+							void gateway(request, response).catch(next);
 							return;
 						}
 

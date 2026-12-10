@@ -1,0 +1,94 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Verse, VerseSet } from '../../src/lib/utils';
+
+type Fixture = {
+	sets: VerseSet[];
+	failCreateWith?: number;
+	failVerseWriteAt?: number;
+	writes: number;
+};
+
+export function createGatewayFixture() {
+	const users = new Map<string, Fixture>();
+
+	function fixtureForSet(id: string) {
+		return [...users.values()].find(({ sets }) => sets.some((set) => set.id === id));
+	}
+
+	return async (request: IncomingMessage, response: ServerResponse) => {
+		const send = (status: number, data: unknown) => {
+			response.writeHead(status, { 'Content-Type': 'application/json' });
+			response.end(JSON.stringify(data));
+		};
+
+		const [, , , resource, id, child] = (request.url ?? '').split('/');
+		if (resource === 'users' && child === 'sets' && request.method === 'GET') {
+			const defaultSets = [
+				{ id: 'test-set', name: 'Fixture set', lastEdited: 'Dec 10, 2026', verses: [] }
+			];
+			send(200, users.get(id)?.sets ?? (id === 'test-user' ? defaultSets : []));
+			return;
+		}
+
+		request.setEncoding('utf8');
+		let raw = '';
+		for await (const chunk of request) raw += chunk;
+
+		if (resource === 'fixture' && request.method === 'POST') {
+			users.set(id, { ...JSON.parse(raw), writes: 0 });
+			send(201, {});
+			return;
+		}
+
+		if (resource === 'sets' && !id && request.method === 'POST') {
+			const { item } = JSON.parse(raw) as { item: Omit<VerseSet, 'verses'> & { userId: string } };
+			const fixture = users.get(item.userId);
+			if (!fixture) return send(404, {});
+			if (fixture.failCreateWith)
+				return send(fixture.failCreateWith, { message: 'Fixture write rejected' });
+
+			const existing = fixture.sets.find((set) => set.id === item.id);
+			if (existing) {
+				existing.name = item.name;
+				existing.lastEdited = item.lastEdited;
+			} else {
+				fixture.sets.push({
+					id: item.id,
+					name: item.name,
+					lastEdited: item.lastEdited,
+					verses: []
+				});
+			}
+			send(201, {});
+			return;
+		}
+
+		const fixture = fixtureForSet(id);
+		const set = fixture?.sets.find((set) => set.id === id);
+		if (!fixture || !set) return send(404, {});
+
+		if (resource === 'sets' && child === 'verses') {
+			const { item } = JSON.parse(raw) as { item: Verse };
+
+			if (request.method === 'POST') {
+				if (++fixture.writes === fixture.failVerseWriteAt) {
+					send(503, { message: 'Fixture verse write rejected' });
+					return;
+				}
+				// The gateway models upserts keyed by set ID and order ID.
+				set.verses = [...set.verses.filter((verse) => verse.orderId !== item.orderId), item];
+				set.verses.sort((left, right) => left.orderId - right.orderId);
+				send(200, {});
+				return;
+			}
+
+			if (request.method === 'DELETE') {
+				set.verses = set.verses.filter((verse) => verse.orderId !== item.orderId);
+				send(200, {});
+				return;
+			}
+		}
+
+		send(404, {});
+	};
+}
