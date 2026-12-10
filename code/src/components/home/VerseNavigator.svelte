@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import { type ContextValue, getTranslations } from '$lib/utils';
-	import { fetchVerse, getVerseReference } from '$lib/bible/chapterServices';
+	import {
+		fetchVerse,
+		getVerseReference,
+		TranslationUnavailableError
+	} from '$lib/bible/chapterServices';
 
 	let { dataState = $bindable(), fetchChapterData } = $props();
 
 	const translations = getTranslations();
 
 	let open = $state(false);
+	let translationError = $state('');
 
 	const navigatingSet = $derived(getContext<ContextValue<boolean>>('navigatingSet'));
 </script>
@@ -21,10 +26,11 @@
 	onkeydown={(event) => {
 		if (
 			event.defaultPrevented ||
-			(event.target instanceof HTMLElement &&
-				event.target.closest('input, textarea, select, [contenteditable]'))
+			(event.target instanceof Element &&
+				event.target.closest('dialog[open], input, textarea, select, [contenteditable]'))
 		)
 			return;
+
 		if (event.key === 'ArrowRight' && dataState.selectedVerseIndex < dataState.verseLimit - 1) {
 			dataState.selectedVerseIndex += 1;
 			dataState.verseReference = navigatingSet.value
@@ -80,7 +86,7 @@
 					>
 						{navigatingSet.value
 							? dataState.verseData[dataState.selectedVerseIndex].translation
-							: dataState.translation}
+							: (dataState.displayTranslation ?? dataState.translation)}
 						<span
 							class="absolute ml-2 right-1 top-1/2 -translate-y-1/2 pointer-events-none text-[#d3413f]"
 						>
@@ -108,25 +114,24 @@
 										class="w-full text-left px-2 py-1 text-sm text-[#d3413f] hover:bg-[#d3413f2e]/50 cursor-pointer"
 										onclick={async () => {
 											open = false;
-											dataState.translation = translation;
+											translationError = '';
 
-											if (navigatingSet.value) {
-												const { text } = await fetchVerse(
-													dataState.verseReference,
-													dataState.translation
-												);
-
-												// note that changes are only for the client's convience; they don't
-												// persist upon navigation
-												dataState.verseData[dataState.selectedVerseIndex].text = text;
-												dataState.verseData[dataState.selectedVerseIndex].translation = translation;
-											} else {
-												fetchChapterData(dataState.verseReference, dataState.selectedTranslation);
-												dataState.verseReference = getVerseReference(
-													dataState.verseData,
-													dataState.osis,
-													dataState.selectedVerseIndex
-												);
+											try {
+												if (navigatingSet.value) {
+													const verse = dataState.verseData[dataState.selectedVerseIndex];
+													const updated = await fetchVerse(verse.verseReference, translation);
+													if (!updated) throw new Error('Verse is unavailable');
+													verse.text = updated.text;
+													verse.translation = updated.translation;
+													dataState.translation = translation;
+												} else {
+													await fetchChapterData(dataState.verseReference, translation);
+												}
+											} catch (cause) {
+												translationError =
+													cause instanceof TranslationUnavailableError
+														? cause.message
+														: 'Could not load that translation.';
 											}
 										}}
 									>
@@ -139,6 +144,14 @@
 				</div>
 
 				<div class="w-(100%) pt-4">
+					{#if !navigatingSet.value && dataState.displayTranslation}
+						<p class="mb-3 text-extra_light_grey">
+							Showing {dataState.displayTranslation} while {dataState.translation} is rate limited.
+						</p>
+					{/if}
+					{#if translationError}
+						<p role="alert" class="mb-3 text-extra_light_grey">{translationError}</p>
+					{/if}
 					<h3 class="font-serif text-2xl">
 						{dataState.verseData[dataState.selectedVerseIndex]?.text}
 					</h3>

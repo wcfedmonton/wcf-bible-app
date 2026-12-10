@@ -4,9 +4,12 @@ import { bcv_parser } from 'bible-passage-reference-parser/esm/bcv_parser.js';
 import bookMap from '$lib/shared/OSIS.json';
 import { parseQuery } from '$lib/shared/format';
 
+export class VerseSearchUnavailableError extends Error {}
+
 /** Generates auto-suggestions for Bible verse references based on user input.*/
 export async function generateAutoSuggestions(
 	userInput: string,
+	signal?: AbortSignal,
 	translation?: string
 ): Promise<string[]> {
 	const bcv = new bcv_parser(lang);
@@ -23,11 +26,19 @@ export async function generateAutoSuggestions(
 	if (!bookOnly && !hasChapter) {
 		const params = new URLSearchParams({ query: userInput });
 		if (translation) params.set('translation', translation);
-		const res = await fetch(`api/references?${params.toString()}`);
-		const { suggestions } = await res.json();
-
-		// results must be filtered since sometimes the Bible SDK returns invalid references
-		return suggestions?.filter((suggestion: string) => parseQuery(suggestion) !== null);
+		const searchSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]);
+		try {
+			const res = await fetch(`/api/references?${params.toString()}`, { signal: searchSignal });
+			const { suggestions } = await res.json();
+			if (!res.ok || !Array.isArray(suggestions)) throw new Error('Invalid search response');
+			return suggestions.filter(
+				(suggestion: unknown): suggestion is string =>
+					typeof suggestion === 'string' && parseQuery(suggestion) !== null
+			);
+		} catch {
+			signal?.throwIfAborted();
+			throw new VerseSearchUnavailableError('Verse search is temporarily unavailable. Try again.');
+		}
 	}
 
 	let autoSuggestions: string[] = []; // clear the previous suggestions

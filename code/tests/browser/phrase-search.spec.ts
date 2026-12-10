@@ -27,7 +27,8 @@ test('home Enter opens the top phrase match', async ({ page }) => {
 		route.fulfill({ json: { verses: [{ id: 16, text: 'Fixture verse' }] } })
 	);
 
-	const search = page.getByPlaceholder('Search by verse or phrase...');
+	await page.getByRole('button', { name: 'Search by verse or phrase...' }).click();
+	const search = page.getByRole('searchbox');
 	await search.fill(phrase);
 	await expect(page.getByRole('button', { name: 'John 3:16', exact: true })).toBeVisible();
 	await search.press('Enter');

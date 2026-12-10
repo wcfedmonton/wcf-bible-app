@@ -4,7 +4,7 @@
 	import Select from './import/Select.svelte';
 	import Selected from './import/Selected.svelte';
 	import { fetchVerse } from '$lib/bible/chapterServices';
-	import { getDate, getTranslations, type VerseSet } from '$lib/utils';
+	import { getDate, getTranslations, legacyTranslations, type VerseSet } from '$lib/utils';
 
 	let { showImportModal = $bindable() } = $props();
 	let importedSet = $state<VerseSet | null>(null);
@@ -16,7 +16,7 @@
 
 	class InvalidVerseSetFile extends Error {}
 
-	const supportedTranslations = new Set(getTranslations());
+	const supportedTranslations = new Set([...getTranslations(), ...legacyTranslations]);
 	const verseFile = z.object({
 		name: z
 			.string()
@@ -48,7 +48,7 @@
 		const verses = await Promise.all(
 			parsed.data.verses.map(async (verse) => {
 				const result = await fetchVerse(verse.verseReference, verse.translation);
-				if (!result)
+				if (!result || result.translation !== verse.translation)
 					throw new InvalidVerseSetFile('A verse could not be found in the selected translation.');
 				return { ...verse, verseSetId: id, text: result.text };
 			})

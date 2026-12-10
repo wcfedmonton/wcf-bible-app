@@ -5,10 +5,6 @@ import type { BibleTranslation, Verse } from '$lib/server/bible';
 
 type FetchChapterParams = {
 	input: string;
-	verseData: Verse[];
-	verseLimit: number;
-	verseReference: string;
-	selectedVerseIndex: number;
 	translation: BibleTranslation;
 	fetch?: typeof globalThis.fetch; // a 'fetch' field is included because a different 'fetch' fn is used on the server
 };
@@ -19,7 +15,38 @@ export type FetchChapterResult = {
 	osis: OSISReference;
 	verseReference: string;
 	selectedVerseIndex: number;
+	displayTranslation?: BibleTranslation;
 };
+
+export class TranslationUnavailableError extends Error {}
+
+export async function fetchChapterVerses(
+	osis: OSISReference,
+	translation: string,
+	fetchFn = fetch,
+	signal?: AbortSignal,
+	verse?: number
+): Promise<{ verses: Verse[]; numVerses: number; fallbackTranslation?: BibleTranslation }> {
+	const params = new URLSearchParams({
+		query: `${osis.book}.${osis.chapter}`,
+		translation
+	});
+	if (verse !== undefined) params.set('verse', String(verse));
+	const response = await fetchFn(`api/verses?${params}`, { signal });
+	if (!response.ok) {
+		if (response.status === 503) {
+			const error = await response.json().catch(() => null);
+			if (error?.code === 'BIBLE_EDITION_UNAVAILABLE' && typeof error.message === 'string') {
+				throw new TranslationUnavailableError(error.message);
+			}
+		}
+		throw new Error('Could not load chapter');
+	}
+
+	const { verses, numVerses, fallbackTranslation } = await response.json();
+	if (!Array.isArray(verses)) throw new Error('Invalid chapter response');
+	return { verses, numVerses, fallbackTranslation };
+}
 
 /**
  * Fetches and initializes chapter verse data for a parsed Bible reference and selected translation.
@@ -33,24 +60,16 @@ export async function fetchChapter(
 	const osis = parseQuery(options.input)!;
 	if (!osis) return;
 
-	const fetchFn = options.fetch ?? fetch;
-
-	const params = new URLSearchParams({
-		query: `${osis.book}.${osis.chapter}`, // normalize the query to increase cache hits
-		translation: options.translation
-	});
-
-	const res = await fetchFn(`api/verses?${params.toString()}`);
-	const resolved = await res.json();
-
-	const verseData: Verse[] = resolved.verses;
-	if (verseData.length === 0) return;
-	const verseLimit = verseData.length;
+	const {
+		verses: verseData,
+		numVerses: verseLimit,
+		fallbackTranslation
+	} = await fetchChapterVerses(osis, options.translation, options.fetch);
+	if (!verseData.length) return;
 	const selectedVerseIndex = Math.max(
-		0,
-		verseData.findIndex((verse) => String(verse.id) === String(osis.selectedVerse))
+		verseData.findIndex((verse) => Number(verse.id) === osis.selectedVerse),
+		0
 	);
-
 	const verseReference = getVerseReference(verseData, osis, selectedVerseIndex);
 
 	return {
@@ -58,7 +77,8 @@ export async function fetchChapter(
 		verseData,
 		verseLimit,
 		verseReference,
-		selectedVerseIndex
+		selectedVerseIndex,
+		displayTranslation: fallbackTranslation
 	};
 }
 
@@ -70,20 +90,20 @@ export async function fetchChapter(
  * @returns {Promise<{ id: number, text: string } | undefined>}
  * A promise resolving to the matching verse object if found, otherwise `undefined`.
  */
-export async function fetchVerse(query: string, translation: string) {
+export async function fetchVerse(query: string, translation: string, signal?: AbortSignal) {
 	const osis = parseQuery(query)!;
 
 	if (!osis) return;
 
-	const params = new URLSearchParams({
-		query: `${osis.book}.${osis.chapter}`, // normalize the query to increase cache hits
-		translation: translation
-	});
-
-	const res = await fetch(`api/verses?${params.toString()}`);
-	const { verses } = await res.json();
-
-	return verses.find((verse: { id: number; text: string }) => verse.id === osis.selectedVerse);
+	const { verses, fallbackTranslation } = await fetchChapterVerses(
+		osis,
+		translation,
+		fetch,
+		signal,
+		osis.selectedVerse
+	);
+	const verse = verses.find((verse) => verse.id === osis.selectedVerse);
+	return verse && { ...verse, translation: fallbackTranslation ?? translation };
 }
 
 /** Resolves and returns a valid selected verse reference.*/

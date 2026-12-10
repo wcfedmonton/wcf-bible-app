@@ -6,12 +6,15 @@
 	import AuthenticatedSidebar from '../components/home/sidebar/authenticated/AuthenticatedSidebar.svelte';
 
 	import { setContext } from 'svelte';
-	import { fetchChapter } from '$lib/bible/chapterServices';
+	import { fetchChapter, type FetchChapterResult } from '$lib/bible/chapterServices';
+	import { getTranslations } from '$lib/utils';
+	import type { BibleTranslation } from '$lib/server/bible';
 
 	const { data: initialData } = $props();
 
-	let dataState = $state({ ...initialData.initialVerse });
-	let initialVerseUnavailable = $state(initialData.initialVerseUnavailable);
+	let dataState = $state<FetchChapterResult & { translation: BibleTranslation }>({
+		...initialData.initialVerse
+	});
 	setContext('dataState', { value: dataState });
 
 	const selectedSetIndex = $state({ value: -1 });
@@ -34,22 +37,13 @@
 		}
 	});
 
-	async function fetchChapterData(query: string) {
-		const updatedData = await fetchChapter({
-			input: query,
-			...dataState
-		})!;
+	async function fetchChapterData(query: string, translation = dataState.translation) {
+		const updatedData = await fetchChapter({ input: query, translation });
+		if (!updatedData) throw new Error('Chapter has no verses');
 
-		if (updatedData) {
-			selectedSetIndex.value = -1;
-			navigatingSet.value = false;
-			if (updatedData.verseData.length > 0) initialVerseUnavailable = false;
-			dataState.osis = updatedData.osis;
-			dataState.verseData = updatedData.verseData;
-			dataState.verseLimit = updatedData.verseLimit;
-			dataState.verseReference = updatedData.verseReference;
-			dataState.selectedVerseIndex = updatedData.selectedVerseIndex;
-		}
+		selectedSetIndex.value = -1;
+		navigatingSet.value = false;
+		Object.assign(dataState, updatedData, { translation });
 	}
 
 	let showSidebar = $state(false);
@@ -73,12 +67,29 @@
 		</div>
 
 		<div class="w-full">
-			{#if initialVerseUnavailable}
-				<p role="alert" class="text-center">
-					The initial passage is unavailable. Search for a passage to try again.
-				</p>
+			{#if dataState.verseData.length}
+				<Verse bind:dataState {fetchChapterData} />
+			{:else}
+				<div class="mx-auto max-w-sm px-4 text-center">
+					<p role="alert" class="mb-4 text-extra_light_grey">
+						The opening verse is unavailable. Search for another verse or change the search
+						translation.
+					</p>
+					<label class="text-sm">
+						Search translation
+						<select
+							value={dataState.translation}
+							onchange={(event) =>
+								(dataState.translation = event.currentTarget.value as BibleTranslation)}
+							class="ml-2 rounded border border-border_accent bg-form_input px-2 py-1"
+						>
+							{#each getTranslations() as translation (translation)}
+								<option value={translation}>{translation}</option>
+							{/each}
+						</select>
+					</label>
+				</div>
 			{/if}
-			<Verse bind:dataState {fetchChapterData} />
 		</div>
 
 		<p class="absolute bottom-0 pb-3">

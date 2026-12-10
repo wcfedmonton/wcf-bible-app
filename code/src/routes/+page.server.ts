@@ -4,27 +4,15 @@ import type { BibleTranslation } from '$lib/server/bible.js';
 import { parseQuery } from '$lib/shared/format';
 
 export async function load({ fetch, cookies }) {
-	const options = {
-		input: 'John 1:1',
-		verseLimit: 0,
-		verseReference: '',
+	const input = 'John 1:1';
+	const translation: BibleTranslation = 'NIV';
+	const data = (await fetchChapter({ input, translation, fetch }).catch(() => undefined)) ?? {
+		osis: parseQuery(input)!,
 		verseData: [],
-		selectedVerseIndex: 0,
-		translation: 'NIV' as const,
-		fetch
+		verseLimit: 0,
+		verseReference: input,
+		selectedVerseIndex: 0
 	};
-	const data = await fetchChapter(options).catch(() => undefined);
-	const initialVerse = {
-		...(data ?? {
-			osis: parseQuery('John 1:1')!,
-			verseData: [],
-			verseLimit: 0,
-			verseReference: '',
-			selectedVerseIndex: 0
-		}),
-		translation: 'NIV' as BibleTranslation
-	};
-	const initialVerseUnavailable = initialVerse.verseData.length === 0;
 
 	if (cookies.get('idToken')) {
 		const { name, sub: userId } = cookies.get('idToken')
@@ -38,14 +26,12 @@ export async function load({ fetch, cookies }) {
 			name,
 			sets,
 			authenticated: true,
-			initialVerse,
-			initialVerseUnavailable
+			initialVerse: { ...data, translation }
 		};
 	} else {
 		return {
 			authenticated: false,
-			initialVerse,
-			initialVerseUnavailable
+			initialVerse: { ...data, translation }
 		};
 	}
 }

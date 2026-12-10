@@ -2,7 +2,7 @@ const maxSuggestions = 20;
 
 // Common connecting words may be missing from a remembered quote.
 const connectingWords = new Set(
-	'a an and as at by for from i in is it of on or that the to was with you your'.split(' ')
+	'a an and as at by for from i in is it of on or that the to was when with you your'.split(' ')
 );
 
 export function normalizePhrase(text: string): string {
@@ -53,4 +53,37 @@ export function findPhraseMatches(
 		}
 	}
 	return [...suggestions];
+}
+
+// Keep word search available when topic search is down. Require more overlap for longer queries.
+export function findKeywordMatches(
+	query: string,
+	translation: string | null,
+	editions: PhraseEdition[]
+) {
+	const keywords = [...new Set(normalizePhrase(query).split(' '))].filter(
+		(word) => word.length >= 3 && !connectingWords.has(word)
+	);
+	if (keywords.length < 2 || keywords.length > 12) return [];
+
+	const words = new RegExp('\\b(?:' + keywords.join('|') + ')\\b', 'g');
+	const minimum = Math.ceil(keywords.length / 2);
+	const matches = new Map<string, number>();
+
+	for (const edition of editions) {
+		const preferred = Number(edition.translation === translation);
+		for (const row of edition.rows) {
+			const separator = row.indexOf('\t');
+			const count = new Set(row.slice(separator + 1).match(words)).size;
+			if (count < minimum) continue;
+			const reference = row.slice(0, separator);
+			const score = count * 2 + preferred;
+			if (score > (matches.get(reference) ?? 0)) matches.set(reference, score);
+		}
+	}
+
+	return [...matches]
+		.sort((left, right) => right[1] - left[1])
+		.slice(0, maxSuggestions)
+		.map(([reference]) => reference);
 }

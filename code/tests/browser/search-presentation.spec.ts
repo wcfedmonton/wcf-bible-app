@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
 
 const control = (page: Page) => page.getByPlaceholder('Search by verse or phrase...');
+const searchButton = (page: Page) =>
+	page.getByRole('button', { name: 'Search by verse or phrase...' });
 const heading = (page: Page, name: string) =>
 	page.getByRole('heading', { level: 1, name, exact: true });
 
@@ -14,6 +16,7 @@ async function openHome(page: Page) {
 
 test('late phrase suggestions cannot replace the current query (SEARCH-04)', async ({ page }) => {
 	await openHome(page);
+	await searchButton(page).click();
 	let release!: () => void;
 	const hold = new Promise<void>((resolve) => {
 		release = resolve;
@@ -32,17 +35,12 @@ test('late phrase suggestions cannot replace the current query (SEARCH-04)', asy
 	try {
 		await control(page).fill('old hint');
 		await old;
+		const cancelled = page.waitForEvent('requestfailed', (request) => isOld(request.url()));
 		await control(page).fill('new hint');
 		await expect(page.getByRole('button', { name: 'John 3:16', exact: true })).toBeVisible();
-		const late = page.waitForResponse((response) => isOld(response.url()));
+		await cancelled;
 		release();
-		await (await late).finished();
-		await page.evaluate(
-			() =>
-				new Promise<void>((resolve) =>
-					requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-				)
-		);
+
 		await expect.soft(page.getByRole('button', { name: 'Genesis 1:1', exact: true })).toBeHidden();
 		await expect.soft(page.getByRole('button', { name: 'John 3:16', exact: true })).toBeVisible();
 		await expect(control(page)).toHaveValue('new hint');
@@ -55,12 +53,16 @@ test('keyboard lookup respects Escape when dismissing suggestions (SEARCH-05)', 
 	page
 }) => {
 	await openHome(page);
+	await searchButton(page).click();
 	await control(page).fill('John 3:16');
 	const suggestion = page.getByRole('button', { name: 'John 3:16', exact: true });
 	await expect(suggestion).toBeVisible();
 	await control(page).press('ArrowDown');
 	await control(page).press('Escape');
+
+	await expect(page.getByRole('dialog')).toBeHidden();
 	await expect(suggestion).toBeHidden();
+	await expect(searchButton(page)).toBeFocused();
 });
 
 test('replacing editor results clears an unavailable slot (SEARCH-06)', async ({ page }) => {
@@ -84,6 +86,7 @@ test('replacing editor results clears an unavailable slot (SEARCH-06)', async ({
 	await input.fill('second phrase');
 	await input.press('Enter');
 	await expect(page.getByText('Exodus 1:1 (NIV)', { exact: true })).toBeVisible();
+
 	await expect(old).toBeHidden();
 });
 
@@ -95,11 +98,18 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	await page.route('**/api/verses?*', (route) =>
 		route.fulfill({ json: { verses: [], numVerses: 0 } })
 	);
+	await searchButton(page).click();
 	await control(page).fill('Genesis 1:1');
-	await page.getByRole('button', { name: 'Genesis 1:1', exact: true }).click();
-	await expect(page.locator('.animate-spin')).toBeHidden();
+	await expect(page.getByText('No results found.', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Clear search' }).click();
+	await expect(control(page)).toBeEmpty();
+	await expect(control(page)).toBeFocused();
+	await expect(page.getByText('No results found.', { exact: true })).toBeHidden();
+	await control(page).press('Escape');
+	await expect(page.getByRole('dialog')).toBeHidden();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 	await page.getByRole('button', { name: 'next', exact: true }).click();
+
 	await expect.soft(heading(page, 'John 1:2')).toBeVisible();
 	await expect(page.getByText('Initial fixture verse JHN.1.2')).toBeVisible();
 });
@@ -119,6 +129,7 @@ test('previous and next buttons respect a sparse chapter’s actual verse IDs (P
 			}
 		})
 	);
+	await searchButton(page).click();
 	await control(page).fill('John 3:1');
 	await page.getByRole('button', { name: 'John 3:1', exact: true }).click();
 	await expect(heading(page, 'John 3:1')).toBeVisible();
@@ -136,8 +147,10 @@ test('previous and next buttons respect a sparse chapter’s actual verse IDs (P
 test('typing shortcuts do not change the displayed verse (PRESENT-02)', async ({ page }) => {
 	await openHome(page);
 	await expect(heading(page, 'John 1:1')).toBeVisible();
-	await control(page).focus();
+	await searchButton(page).click();
 	await control(page).press('ArrowRight');
+	await control(page).press('Escape');
+
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 });
 
@@ -155,6 +168,7 @@ test('presents saved verses in order and leaves the set after a chapter search (
 	await page.getByRole('button', { name: 'next', exact: true }).click();
 	await expect(heading(page, 'John 3:4')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'next', exact: true })).toBeDisabled();
+	await searchButton(page).click();
 	await control(page).fill('Genesis 1:1');
 	await page.getByRole('button', { name: 'Genesis 1:1', exact: true }).click();
 	await expect(heading(page, 'Genesis 1:1')).toBeVisible();
@@ -164,8 +178,10 @@ test('presents saved verses in order and leaves the set after a chapter search (
 test('public lookup controls fit on a narrow viewport (UI-01)', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await openHome(page);
-	await expect(control(page)).toBeInViewport();
+	await expect(searchButton(page)).toBeInViewport();
 	await expect(page.getByRole('button', { name: 'Open panel' })).toBeInViewport();
+	await searchButton(page).click();
+	await expect(control(page)).toBeInViewport();
 	await control(page).fill('Genesis 1:1');
 	const suggestion = page.getByRole('button', { name: 'Genesis 1:1', exact: true });
 	await expect(suggestion).toBeInViewport();

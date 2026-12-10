@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
-	import { fetchVerse } from '$lib/bible/chapterServices';
+	import { loadSearchPreviews, searchErrorMessage } from '$lib/bible/searchPreviews';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 	import { getTranslations, type ContextValue, type Verse } from '$lib/utils';
 
@@ -11,6 +11,8 @@
 	const translations: string[] = $derived(open ? getTranslations() : [selectedTranslation]);
 
 	let loading = $state(false);
+	let error = $state('');
+	let request: AbortController | undefined;
 
 	const queryCopy = getContext<ContextValue<string>>('queryCopy');
 	const searchQuery = getContext<ContextValue<string>>('searchQuery');
@@ -18,39 +20,57 @@
 	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
 	const viewingSearchResults = $derived(getContext<ContextValue<boolean>>('viewingSearchResults'));
 
-	/**
-	 * Updates the search results displayed to the user based on the current search query.
-	 *
-	 * @returns {Promise<void>} Resolves once all verse requests have completed and
-	 * the search results have been updated.
-	 */
+	function cancelSearch() {
+		request?.abort();
+		request = undefined;
+		loading = false;
+	}
+
+	onDestroy(cancelSearch);
+
 	async function updateSearchResults() {
-		const query = searchQuery.value;
-		const translation = selectedTranslation;
+		const query = searchQuery.value.trim();
+		if (!query || loading) return;
+
 		const set = selectedVerseSet.value;
-		const suggestions = (await generateAutoSuggestions(query, translation))
-			.slice(0, 3)
-			.map((suggestion) => (suggestion.includes(':') ? suggestion : suggestion + ':1'));
-		const results = await Promise.all(
-			suggestions.map(async (suggestion) => {
-				const verse = await fetchVerse(suggestion, translation);
-				return verse
-					? {
-							verseSetId: set.id,
-							text: verse.text,
-							verseReference: suggestion,
-							translation,
-							orderId: (set.verses.at(-1)?.orderId ?? 0) + 1
-						}
-					: undefined;
-			})
-		);
-		if (
-			searchQuery.value === query &&
+		const translation = selectedTranslation;
+		const controller = new AbortController();
+		request = controller;
+		const { signal } = controller;
+		loading = true;
+		error = '';
+		const isCurrent = () =>
+			!signal.aborted &&
 			selectedVerseSet.value.id === set.id &&
-			selectedTranslation === translation
-		) {
-			searchResults.value = results.filter((result) => result !== undefined);
+			selectedTranslation === translation &&
+			searchQuery.value.trim() === query;
+
+		try {
+			const suggestions = await generateAutoSuggestions(query, signal, translation);
+			const references = suggestions
+				.slice(0, 3)
+				.map((reference) => (reference.includes(':') ? reference : reference + ':1'));
+			const previews = await loadSearchPreviews(references, translation, signal);
+			if (!isCurrent()) return;
+
+			const orderId = (set.verses.at(-1)?.orderId ?? 0) + 1;
+			searchResults.value = previews.map((preview) => ({
+				verseSetId: set.id,
+				text: preview.text,
+				verseReference: preview.reference,
+				translation: preview.fallbackTranslation ?? translation,
+				orderId
+			}));
+			queryCopy.value = query;
+			viewingSearchResults.value = true;
+		} catch (cause) {
+			if (isCurrent()) {
+				error = searchErrorMessage(cause, translation);
+				searchResults.value = [];
+				viewingSearchResults.value = false;
+			}
+		} finally {
+			if (request === controller) cancelSearch();
 		}
 	}
 </script>
@@ -58,7 +78,8 @@
 <svelte:window
 	onclick={(event) => {
 		if (!(event.target instanceof HTMLInputElement)) {
-			loading = false;
+			cancelSearch();
+			error = '';
 			searchQuery.value = '';
 			searchResults.value = [];
 			viewingSearchResults.value = false;
@@ -118,17 +139,8 @@
 	<input
 		bind:value={searchQuery.value}
 		disabled={loading}
-		onkeydown={async ({ key }) => {
-			if (key === 'Enter' && searchQuery.value.trim() !== '') {
-				loading = true; // activate loading state
-
-				await updateSearchResults();
-
-				loading = false;
-
-				queryCopy.value = searchQuery.value; // make a shallow copy of the query so that changes to the original one are not propagated
-				viewingSearchResults.value = true;
-			}
+		onkeydown={({ key, isComposing }) => {
+			if (key === 'Enter' && !isComposing) void updateSearchResults();
 		}}
 		class="z-0 w-[87%] h-[2.48rem] mt-[1.2rem] pl-3 pr-7 rounded-tr rounded-br border-y border-r border-solid border-accent_btn outline-none bg-form_input"
 	/>
@@ -160,6 +172,10 @@
 		</div>
 	{/if}
 </div>
+
+{#if error}
+	<p role="alert" class="mx-auto mt-3 w-[94%] text-sm text-[#ffa4a2]">{error}</p>
+{/if}
 
 <div class="flex justify-center">
 	<div class="w-[94%] mt-[1.2rem] border-b border-border_accent"></div>
