@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, mergeConfig } from 'vite';
 import appConfig from '../../vite.config';
@@ -6,14 +5,10 @@ import { installApiBibleFixture } from './api-bible';
 import { createGatewayFixture } from './gateway';
 import { installYouVersionFixture } from './youversion';
 import { installOpenBibleFixture } from './open-bible';
+import { installTopicSearchFixture } from './topic-search';
 
 export default defineConfig(
 	mergeConfig(appConfig, {
-		resolve: {
-			alias: {
-				biblesdk: fileURLToPath(new URL('./biblesdk.ts', import.meta.url))
-			}
-		},
 		plugins: [
 			{
 				name: 'browser-test-fixtures',
@@ -32,12 +27,14 @@ export default defineConfig(
 					const youVersion = installYouVersionFixture();
 					const restoreApiBible = installApiBibleFixture(youVersion.getMode);
 					const restoreOpenBible = installOpenBibleFixture(youVersion.getMode);
+					const restoreTopicSearch = installTopicSearchFixture();
 					server.middlewares.use(
 						(request: IncomingMessage, _response: ServerResponse, next: () => void) => {
 							youVersion.withRequest(request.headers.cookie, next);
 						}
 					);
 					server.httpServer?.once('close', () => {
+						restoreTopicSearch();
 						restoreOpenBible();
 						restoreApiBible();
 						youVersion.restore();

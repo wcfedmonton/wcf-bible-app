@@ -175,12 +175,6 @@ for (const search of searches) {
 					await submit(page, search, search.phrase ? 'a fixture phrase' : undefined);
 					await received.wait;
 					await expect(controls.spinner, 'the request enters the loading state').toBeVisible();
-					if (search.path !== '/') {
-						test.fail(
-							process.env.SEARCH_STRICT !== '1',
-							'Known search loading regression from TEST_PLAN.md'
-						);
-					}
 					if (respond) pending.release();
 					await expectRecovery(page, search, controls, pageErrors);
 				} finally {

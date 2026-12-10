@@ -1,6 +1,5 @@
-import { getSearchResults } from 'biblesdk';
 import USFM from '$lib/shared/USFM.json' with { type: 'json' };
-import { findPhraseMatches, normalizePhrase } from '$lib/server/phraseSearch';
+import { findKeywordMatches, findPhraseMatches, normalizePhrase } from '$lib/server/phraseSearch';
 import asv from '$lib/server/phrase-index/ASV.txt?raw';
 import bsb from '$lib/server/phrase-index/BSB.txt?raw';
 import kjv from '$lib/server/phrase-index/KJV.txt?raw';
@@ -13,24 +12,43 @@ const editions = [
 ];
 const bookNames = new Map(Object.entries(USFM).map(([name, code]) => [code, name]));
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, request }) => {
 	const query = url.searchParams.get('query')?.trim();
 	if (!query || !normalizePhrase(query)) return Response.json({ suggestions: [] });
 
-	const matches = findPhraseMatches(query, url.searchParams.get('translation'), editions);
+	const translation = url.searchParams.get('translation');
+	const matches = findPhraseMatches(query, translation, editions);
 	if (matches.length) return Response.json({ suggestions: matches });
 
 	try {
-		// The SDK interpolates its argument directly into the upstream query string.
-		const results = await getSearchResults(encodeURIComponent(query));
-		const suggestions = results.flatMap(({ book, chapter, verse }) => {
-			const name = bookNames.get(book);
-			return name ? [name + ' ' + chapter + ':' + verse] : [];
+		const endpoint = new URL('https://api.biblesdk.com/search');
+		endpoint.searchParams.set('query', query);
+		const response = await fetch(endpoint, {
+			headers: { Accept: 'application/json' },
+			signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)])
 		});
-		return Response.json({ suggestions: [...new Set(suggestions)] });
+		if (!response.ok) throw new Error('Topic search request failed');
+		const payload: { matches?: unknown } = await response.json();
+		if (!Array.isArray(payload?.matches)) throw new Error('Invalid topic search response');
+
+		const suggestions = new Set<string>();
+		for (const match of payload.matches) {
+			const name = bookNames.get(match?.book);
+			if (name && Number.isInteger(match.chapter) && Number.isInteger(match.verse)) {
+				suggestions.add(name + ' ' + match.chapter + ':' + match.verse);
+			}
+		}
+		return Response.json({ suggestions: [...suggestions] });
 	} catch {
+		const suggestions = findKeywordMatches(query, translation, editions);
+		if (suggestions.length) return Response.json({ suggestions });
+
 		return Response.json(
-			{ suggestions: [], message: 'The reference provider is unavailable.' },
+			{
+				suggestions: [],
+				code: 'BIBLE_SEARCH_UNAVAILABLE',
+				message: 'Topic search is temporarily unavailable. Try a verse reference or a quote.'
+			},
 			{ status: 502 }
 		);
 	}

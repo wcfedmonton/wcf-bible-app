@@ -14,13 +14,6 @@ async function openHome(page: Page) {
 	});
 }
 
-function knownRegression() {
-	test.fail(
-		process.env.PRESENTATION_STRICT !== '1',
-		'Known search or presentation regression from TEST_PLAN.md'
-	);
-}
-
 test('late phrase suggestions cannot replace the current query (SEARCH-04)', async ({ page }) => {
 	await openHome(page);
 	await searchButton(page).click();
@@ -94,7 +87,6 @@ test('replacing editor results clears an unavailable slot (SEARCH-06)', async ({
 	await input.press('Enter');
 	await expect(page.getByText('Exodus 1:1 (NIV)', { exact: true })).toBeVisible();
 
-	knownRegression();
 	await expect(old).toBeHidden();
 });
 
@@ -108,11 +100,11 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	);
 	await searchButton(page).click();
 	await control(page).fill('Genesis 1:1');
-	await expect(page.getByText('No verses found in NIV.')).toBeVisible();
+	await expect(page.getByText('No results found.', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Clear search' }).click();
 	await expect(control(page)).toBeEmpty();
 	await expect(control(page)).toBeFocused();
-	await expect(page.getByText('No verses found in NIV.')).toBeHidden();
+	await expect(page.getByText('No results found.', { exact: true })).toBeHidden();
 	await control(page).press('Escape');
 	await expect(page.getByRole('dialog')).toBeHidden();
 	await expect(heading(page, 'John 1:1')).toBeVisible();

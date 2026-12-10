@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { fetchChapterVerses, TranslationUnavailableError } from '$lib/bible/chapterServices';
+	import { TranslationUnavailableError } from '$lib/bible/chapterServices';
+	import {
+		loadSearchPreviews,
+		searchErrorMessage,
+		type SearchPreview
+	} from '$lib/bible/searchPreviews';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
-	import { parseQuery } from '$lib/shared/format';
-	import type { BibleTranslation } from '$lib/server/bible';
 
-	type Result = { reference: string; text: string; fallbackTranslation?: BibleTranslation };
 	const pageSize = 5;
 
 	let {
@@ -20,12 +22,13 @@
 	let input: HTMLInputElement;
 	let trigger: HTMLButtonElement;
 	let query = $state('');
-	let results = $state<Result[]>([]);
+	let results = $state<SearchPreview[]>([]);
 	let remaining = $state<string[]>([]);
 	let selectedIndex = $state(-1);
 	let loading = $state(false);
 	let opening = $state(false);
 	let error = $state('');
+	let retryPage = $state<boolean | undefined>();
 	let timer: ReturnType<typeof setTimeout>;
 	let request: AbortController | undefined;
 
@@ -42,6 +45,7 @@
 		remaining = [];
 		selectedIndex = -1;
 		error = '';
+		retryPage = undefined;
 	}
 
 	function closeSearch() {
@@ -59,60 +63,32 @@
 
 		const controller = new AbortController();
 		request = controller;
-		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+		const { signal } = controller;
 		const currentTranslation = translation;
 		loading = true;
 		error = '';
+		retryPage = undefined;
 
 		try {
 			const references = loadMore
 				? remaining
 				: [...new Set(await generateAutoSuggestions(term, signal, currentTranslation))];
-			const previews = await Promise.allSettled(
-				references.slice(0, pageSize).map(async (reference) => {
-					const osis = parseQuery(reference);
-					if (!osis) return;
-					const { verses, fallbackTranslation } = await fetchChapterVerses(
-						osis,
-						currentTranslation,
-						fetch,
-						signal,
-						osis.selectedVerse
-					);
-					const verse = verses.find(({ id }) => id === osis.selectedVerse);
-					if (verse?.text) return { reference, text: verse.text, fallbackTranslation };
-					if (!osis.verseProvided) {
-						const chapter = await fetchChapterVerses(osis, currentTranslation, fetch, signal);
-						const first = chapter.verses[0];
-						if (first?.text)
-							return {
-								reference,
-								text: first.text,
-								fallbackTranslation: chapter.fallbackTranslation
-							};
-					}
-				})
+			const loaded = await loadSearchPreviews(
+				references.slice(0, pageSize),
+				currentTranslation,
+				signal
 			);
 
-			if (controller.signal.aborted) return;
-			const loaded = previews.flatMap((preview) =>
-				preview.status === 'fulfilled' && preview.value ? [preview.value] : []
-			);
+			if (signal.aborted) return;
 			results = [...results, ...loaded];
 			remaining = references.slice(pageSize);
-			if (!results.length) {
-				const failed = previews.find((preview) => preview.status === 'rejected');
-				if (failed) throw failed.reason;
-			}
 		} catch (cause) {
-			if (!controller.signal.aborted) {
-				error =
-					cause instanceof TranslationUnavailableError
-						? cause.message
-						: 'Could not load verses. Try again.';
+			if (!signal.aborted) {
+				error = searchErrorMessage(cause, currentTranslation);
+				retryPage = loadMore;
 			}
 		} finally {
-			if (!controller.signal.aborted) loading = false;
+			if (!signal.aborted) loading = false;
 		}
 	}
 
@@ -123,6 +99,7 @@
 		remaining = [];
 		selectedIndex = -1;
 		error = '';
+		retryPage = undefined;
 		if (!query.trim()) return;
 
 		loading = true;
@@ -134,6 +111,7 @@
 		cancelSearch();
 		opening = true;
 		error = '';
+		retryPage = undefined;
 		try {
 			await fetchChapterData(reference);
 			closeSearch();
@@ -314,13 +292,13 @@
 						></span>
 						{opening ? 'Opening verse…' : 'Searching…'}
 					</p>
-				{:else if remaining.length}
+				{:else if retryPage !== undefined || remaining.length}
 					<button
 						type="button"
-						onclick={() => search(true)}
+						onclick={() => search(retryPage ?? true)}
 						class="mt-3 cursor-pointer rounded border border-border_accent px-3 py-2 text-sm hover:bg-white/5"
 					>
-						More results
+						{retryPage === undefined ? 'More results' : 'Retry search'}
 					</button>
 				{:else if !error && !results.length}
 					<p role="status" class="py-5 text-sm text-light_grey">No results found.</p>

@@ -4,6 +4,8 @@ import { bcv_parser } from 'bible-passage-reference-parser/esm/bcv_parser.js';
 import bookMap from '$lib/shared/OSIS.json';
 import { parseQuery } from '$lib/shared/format';
 
+export class VerseSearchUnavailableError extends Error {}
+
 /** Generates auto-suggestions for Bible verse references based on user input.*/
 export async function generateAutoSuggestions(
 	userInput: string,
@@ -24,13 +26,23 @@ export async function generateAutoSuggestions(
 	if (!bookOnly && !hasChapter) {
 		const params = new URLSearchParams({ query: userInput });
 		if (translation) params.set('translation', translation);
-		const res = await fetch(`api/references?${params.toString()}`, { signal });
-		if (signal && !res.ok) throw new Error('Could not search for references');
-		const { suggestions } = await res.json();
-		if (signal && !Array.isArray(suggestions)) throw new Error('Invalid search response');
-
-		// results must be filtered since sometimes the Bible SDK returns invalid references
-		return suggestions?.filter((suggestion: string) => parseQuery(suggestion) !== null);
+		const searchSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]);
+		try {
+			const res = await fetch(`/api/references?${params.toString()}`, { signal: searchSignal });
+			const { suggestions, code, message } = await res.json();
+			if (code === 'BIBLE_SEARCH_UNAVAILABLE' && typeof message === 'string') {
+				throw new VerseSearchUnavailableError(message);
+			}
+			if (!res.ok || !Array.isArray(suggestions)) throw new Error('Invalid search response');
+			return suggestions.filter(
+				(suggestion: unknown): suggestion is string =>
+					typeof suggestion === 'string' && parseQuery(suggestion) !== null
+			);
+		} catch (error) {
+			signal?.throwIfAborted();
+			if (error instanceof VerseSearchUnavailableError) throw error;
+			throw new VerseSearchUnavailableError('Verse search is temporarily unavailable. Try again.');
+		}
 	}
 
 	let autoSuggestions: string[] = []; // clear the previous suggestions

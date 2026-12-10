@@ -31,3 +31,28 @@ test('shows a neutral message for a successful search with no matches', async ({
 	await expect(dialog.getByRole('status')).toHaveText('No results found.');
 	await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
+
+test('uses local word matches when topic search is unavailable', async ({ request }) => {
+	const response = await request.get('/api/references', {
+		params: { query: 'comfort when grieving', translation: 'NIV' }
+	});
+	expect(response.ok()).toBe(true);
+	const { suggestions } = await response.json();
+	expect(suggestions.length).toBeGreaterThan(0);
+});
+
+test('retries the same query after the preview service recovers', async ({ page }) => {
+	const dialog = await openSearchDialog(page);
+	await page.route(
+		'**/api/verses?*',
+		(route) => route.fulfill({ status: 503, json: { code: 'BIBLE_PROVIDER_UNAVAILABLE' } }),
+		{ times: 1 }
+	);
+	await dialog.getByRole('searchbox').fill('for God so loved the world');
+	await expect(dialog.getByRole('alert')).toHaveText(
+		'Verse previews are temporarily unavailable for NIV. Try again.'
+	);
+	await dialog.getByRole('button', { name: 'Retry search' }).click();
+	await expect(dialog.getByRole('button', { name: 'John 3:16', exact: true })).toBeVisible();
+	await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
