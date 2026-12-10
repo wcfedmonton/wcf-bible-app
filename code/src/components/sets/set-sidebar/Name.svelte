@@ -2,6 +2,8 @@
 	import { getContext } from 'svelte';
 	import type { ContextValue } from '$lib/utils';
 	import { VerseSet } from '$lib/VerseSet';
+	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	const setWrite = getContext<SetMutationState>('setWrite');
 
 	let { set = $bindable() }: { set: VerseSet } = $props();
 
@@ -26,13 +28,14 @@
 				if (e.key === 'Enter' && newName.trim() !== '') {
 					const index = verseSets.value.findIndex((s) => s.id === set.id);
 
-					if (index !== -1) {
-						await set.saveVerseSet(newName);
-						verseSets.value[index] = new VerseSet(set.id, newName, set.lastEdited, set.verses);
-						selectedVerseSet.value = new VerseSet(set.id, newName, set.lastEdited, set.verses);
-					}
-
-					setNameInputDisabled.value = true;
+					if (index === -1) return;
+					await runSetMutation(setWrite, 'Could not rename the verse set. Try again.', async () => {
+						await set.saveVerseSet(newName.trim());
+						const replacement = new VerseSet(set.id, set.name, set.lastEdited, set.verses);
+						verseSets.value[index] = replacement;
+						selectedVerseSet.value = replacement;
+						setNameInputDisabled.value = true;
+					});
 				}
 			}}
 		/>
