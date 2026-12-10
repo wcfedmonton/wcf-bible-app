@@ -62,3 +62,5 @@ Use `npm run test:browser -- bible-provider` to run the Bible provider and initi
 Use `npm run test:browser -- set-persistence` to run the set editor against a stateful gateway fixture. Set `PERSISTENCE_STRICT=1` to surface known write and reorder failures.
 
 Use `npm run test:browser -- set-file` for JSON download and import coverage. Set `FILE_STRICT=1` to surface known import failures.
+
+Use `npm run test:browser -- auth-session` to run client authentication and session navigation cases. Set `AUTH_STRICT=1` to surface known sign-in recovery failures.
