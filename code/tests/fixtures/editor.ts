@@ -25,7 +25,7 @@ export async function openEditor(
 	});
 	expect(response.ok()).toBe(true);
 
-	const claims = Buffer.from(JSON.stringify({ sub: user })).toString('base64');
+	const claims = Buffer.from(JSON.stringify({ sub: user, name: 'Fixture User' })).toString('base64');
 	const cookies = {
 		idToken: `fixture.${claims}.fixture`,
 		accessToken: 'fixture',
