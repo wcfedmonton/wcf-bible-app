@@ -19,6 +19,12 @@
 		}
 	}}
 	onkeydown={(event) => {
+		if (
+			event.defaultPrevented ||
+			(event.target instanceof HTMLElement &&
+				event.target.closest('input, textarea, select, [contenteditable]'))
+		)
+			return;
 		if (event.key === 'ArrowRight' && dataState.selectedVerseIndex < dataState.verseLimit - 1) {
 			dataState.selectedVerseIndex += 1;
 			dataState.verseReference = navigatingSet.value

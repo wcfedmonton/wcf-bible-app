@@ -25,44 +25,33 @@
 	 * the search results have been updated.
 	 */
 	async function updateSearchResults() {
-		const searchRequests: Promise<Record<string, string>>[] = [];
-		const suggestions = (await generateAutoSuggestions(searchQuery.value)).slice(0, 3);
-
-		if (suggestions.length === 0) {
-			searchResults.value = [];
-
-			return;
+		const query = searchQuery.value;
+		const translation = selectedTranslation;
+		const set = selectedVerseSet.value;
+		const suggestions = (await generateAutoSuggestions(query))
+			.slice(0, 3)
+			.map((suggestion) => (suggestion.includes(':') ? suggestion : suggestion + ':1'));
+		const results = await Promise.all(
+			suggestions.map(async (suggestion) => {
+				const verse = await fetchVerse(suggestion, translation);
+				return verse
+					? {
+							verseSetId: set.id,
+							text: verse.text,
+							verseReference: suggestion,
+							translation,
+							orderId: (set.verses.at(-1)?.orderId ?? 0) + 1
+						}
+					: undefined;
+			})
+		);
+		if (
+			searchQuery.value === query &&
+			selectedVerseSet.value.id === set.id &&
+			selectedTranslation === translation
+		) {
+			searchResults.value = results.filter((result) => result !== undefined);
 		}
-
-		suggestions.forEach(async (suggestion, index) => {
-			// if the user's query doesn't include a verse, we add one so that the UI is consistent
-			if (!suggestion.includes(':')) {
-				suggestions[index] = suggestion + ':1';
-			}
-
-			searchRequests.push(fetchVerse(suggestions[index], selectedTranslation));
-		});
-
-		const resolved = await Promise.all(searchRequests);
-
-		suggestions.forEach((suggestion, index) => {
-			if (resolved[index]) {
-				// this value is falsy if the verse suggestion doesn't exist in the selected translation
-				searchResults.value[index] = {
-					// overwrite the previous result, so the empty state isn't shown unnecessarily
-					verseSetId: selectedVerseSet.value.id, // set to an empty string for now, but once added to the set the value will be set
-					text: resolved[index].text,
-					verseReference: suggestion,
-					translation: selectedTranslation,
-					orderId:
-						selectedVerseSet.value.verses.length > 0
-							? selectedVerseSet.value.verses[selectedVerseSet.value.verses.length - 1].orderId + 1
-							: 1
-				};
-			}
-		});
-
-		searchResults.value = searchResults.value.slice(0, suggestions.length); // exclude any old results
 	}
 </script>
 
