@@ -10,6 +10,29 @@ export type BibleTranslation =
 	| keyof typeof YVTranslationsMap
 	| keyof typeof APIBibleTranslationsMap;
 
+export function isBibleTranslation(value: string | null): value is BibleTranslation {
+	return (
+		value !== null &&
+		(Object.hasOwn(YVTranslationsMap, value) || Object.hasOwn(APIBibleTranslationsMap, value))
+	);
+}
+
+const providerTimeout = 3500;
+
+async function withProviderTimeout<T>(request: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			request,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error('Bible provider timed out')), providerTimeout);
+			})
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export type Verse = {
 	id?: number;
 	text: string;
@@ -67,7 +90,7 @@ async function queryYVP(osis: OSISReference, translation: BibleTranslation) {
 	const verseRequests: Promise<YVPVerseResponse>[] = [];
 	const verseReferences = getUSFMReferences(osis);
 	verseReferences.forEach((usfmReference) => {
-		verseRequests.push(bibleClient.getPassage(bibleId, usfmReference, 'text'));
+		verseRequests.push(withProviderTimeout(bibleClient.getPassage(bibleId, usfmReference, 'text')));
 	});
 
 	// use parallel processing to optimize for speed.
@@ -82,10 +105,12 @@ async function queryYVP(osis: OSISReference, translation: BibleTranslation) {
 	const verses: Verse[] = Array.from({ length: responses.length }, (_, i) => ({
 		id: parseInt(responses[i].id.split('.')[2]),
 		text: responses[i].content
-	})).filter((v) => v.text);
+	})).filter((v) => Number.isInteger(v.id) && v.text);
 
 	if (verses.length === 0) {
-		// attempt to fetch data from API.Bible in the case of a failure
+		if (!Object.hasOwn(APIBibleTranslationsMap, translation)) {
+			throw new Error('Bible translation is unavailable');
+		}
 		return queryAPIBible(osis, translation);
 	}
 
@@ -119,11 +144,13 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 	const requestUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${verseRange}?${queryParams}`;
 
 	const res = await fetch(requestUrl, {
+		signal: AbortSignal.timeout(providerTimeout),
 		headers: {
 			'api-key': API_BIBLE_APP_KEY,
 			accept: 'application/json'
 		}
 	});
+	if (!res.ok) throw new Error('Bible provider request failed');
 	const resolved = (await res.json()).data.content;
 
 	// parse the verse number and text from each verse object in the response
