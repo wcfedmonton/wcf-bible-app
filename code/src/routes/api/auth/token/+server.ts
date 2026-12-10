@@ -15,8 +15,6 @@ export async function POST({ request, cookies }): Promise<Response> {
 			headers: { 'Content-Type': 'application/json' }
 		});
 	} catch {
-		// this error can be safely ignored since authentication still
-		// works correctly in spite of it
-		return new Response(JSON.stringify({ message: 'Invalid grant' }));
+		return Response.json({ message: 'Google sign-in failed.' }, { status: 400 });
 	}
 }

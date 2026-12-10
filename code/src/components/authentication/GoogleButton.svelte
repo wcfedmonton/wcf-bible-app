@@ -3,6 +3,8 @@
 	import { PUBLIC_GOOGLE_CLIENT_ID, PUBLIC_DOMAIN } from '$env/static/public';
 
 	let { action, loading = $bindable() } = $props();
+	let popup: Window | null = null;
+	let error = $state('');
 
 	/**
 	 * Handles Google OAuth authentication flow
@@ -12,6 +14,7 @@
 	 * @returns {void}
 	 */
 	function loginWithGoogle() {
+		error = '';
 		const params = new URLSearchParams({
 			client_id: PUBLIC_GOOGLE_CLIENT_ID,
 			redirect_uri: `${PUBLIC_DOMAIN}/register/callback`,
@@ -26,31 +29,49 @@
 		const left = (screen.width - width) / 2;
 		const top = (screen.height - height) / 2;
 
-		window.open(
+		popup = window.open(
 			`https://accounts.google.com/o/oauth2/v2/auth?${params}`,
 			'oauth window',
 			`width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes`
 		);
 
-		// listen for the popup to send back the auth code
-		window.addEventListener('message', async (event) => {
-			if (event.data.type === 'GOOGLE_AUTH_SUCCESS') {
-				const form = new FormData();
-				form.append('code', event.data.code);
+		if (!popup) error = 'Allow pop-ups to continue with Google.';
+	}
 
-				loading = true; // update loading state on form
+	async function finishGoogleLogin(event: MessageEvent) {
+		if (
+			!popup ||
+			event.source !== popup ||
+			event.origin !== new URL(PUBLIC_DOMAIN).origin ||
+			event.data?.type !== 'GOOGLE_AUTH_SUCCESS' ||
+			typeof event.data.code !== 'string' ||
+			!event.data.code
+		)
+			return;
 
-				await fetch(`/api/auth/token`, { method: 'POST', body: form });
-
-				await goto('/');
-				loading = false;
-			}
-		});
+		popup = null;
+		const form = new FormData();
+		form.append('code', event.data.code);
+		loading = true;
+		try {
+			const response = await fetch('/api/auth/token', { method: 'POST', body: form });
+			if (!response.ok) throw new Error('Google exchange failed');
+			await goto('/');
+		} catch {
+			error = 'Google sign-in failed. Try again.';
+		} finally {
+			loading = false;
+		}
 	}
 </script>
 
+<svelte:window onmessage={finishGoogleLogin} />
+
+{#if error}<p role="alert">{error}</p>{/if}
+
 <button
 	type="button"
+	disabled={loading}
 	class="w-full p-[0.75rem 1rem] flex flex-row items-center justify-center gap-2 cursor-pointer border border-input_border border-solid rounded py-2 px-4 hover:border-google_btn bg-transparent rounded-sm font-medium text-google_btn"
 	onclick={() => loginWithGoogle()}
 >

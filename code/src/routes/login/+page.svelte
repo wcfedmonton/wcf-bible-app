@@ -19,26 +19,28 @@
 	});
 
 	let displayErrorMessage = $state(false);
+	let requestError = $state('');
 
 	const { form } = createForm({
 		onSubmit: async (values) => {
 			formState.loading = true;
 			displayErrorMessage = false;
+			requestError = '';
 
 			const form = new FormData();
 			form.append('email', values['Email Address']);
 			form.append('password', values.password);
 
-			const res = await fetch(`api/auth/login`, { method: 'POST', body: form });
-
-			if (!res.ok) {
-				// this is the case where the credentials entered are incorrect
-				displayErrorMessage = true;
-			} else {
-				await goto('/');
+			try {
+				const res = await fetch('/api/auth/login', { method: 'POST', body: form });
+				if (res.ok) await goto('/');
+				else if (res.status === 401 || res.status === 400) displayErrorMessage = true;
+				else requestError = 'Sign-in is unavailable. Try again.';
+			} catch {
+				requestError = 'Sign-in is unavailable. Try again.';
+			} finally {
+				formState.loading = false;
 			}
-
-			formState.loading = false;
 		}
 	});
 </script>
@@ -48,6 +50,7 @@
 		<AuthCard cardTitle="Welcome Back">
 			<Input title="Email Address" bind:value={formState.email} />
 			<Password bind:value={formState.password} signInScreen={true} bind:displayErrorMessage />
+			{#if requestError}<p role="alert">{requestError}</p>{/if}
 			<Button title="Sign in" bind:state={formState} {disabledCondition} />
 			<Divider />
 			<GoogleButton action="Continue" bind:loading={formState.loading} />
