@@ -26,7 +26,7 @@
 		verses: z
 			.array(
 				z.object({
-					orderId: z.number().int().positive(),
+					orderId: z.number().finite(),
 					translation: z.string().refine((value) => supportedTranslations.has(value)),
 					verseReference: z.string().trim().min(1)
 				})

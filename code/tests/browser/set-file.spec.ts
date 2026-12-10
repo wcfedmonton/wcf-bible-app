@@ -149,8 +149,12 @@ test('saves every verse in a valid import before closing the preview (FILE-01)',
 	page
 }) => {
 	const { readSets } = await openEditor(page);
+	const legacy = {
+		...imported,
+		verses: [{ ...imported.verses[0], orderId: 0 }, imported.verses[1]]
+	};
 	const { file, submit } = await openImport(page);
-	await file.setInputFiles(fileBuffer(JSON.stringify(imported)));
+	await file.setInputFiles(fileBuffer(JSON.stringify(legacy)));
 	await expect(submit).toBeEnabled();
 	await submit.click();
 	await expect(submit).toBeHidden();
@@ -161,5 +165,5 @@ test('saves every verse in a valid import before closing the preview (FILE-01)',
 			verseReference,
 			translation
 		}))
-	).toEqual(imported.verses);
+	).toEqual(legacy.verses);
 });
