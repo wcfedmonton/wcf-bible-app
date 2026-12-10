@@ -8,6 +8,8 @@ export class BibleProviderError extends Error {
 	}
 }
 
+export class BibleEditionUnavailableError extends BibleProviderError {}
+
 type BibleResponse<T> = { data: T; expiresAt: number };
 const requestLimit = 6;
 const cacheLimit = 2_000;
@@ -80,7 +82,8 @@ export function createBibleHttpClient<T>(
 			try {
 				const expiresAt = cacheExpiry(response.headers, apiBible);
 				return { data: decode(await response.json(), url), expiresAt };
-			} catch {
+			} catch (error) {
+				if (error instanceof BibleEditionUnavailableError) throw error;
 				throw new BibleProviderError('Provider returned an invalid response', response.status);
 			}
 		} finally {

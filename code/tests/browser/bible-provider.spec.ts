@@ -27,6 +27,66 @@ test('routes NIV and NKJV directly to API.Bible (BIBLE-03)', async ({ request })
 	});
 });
 
+test('uses the AMP Bible ID directly with an empty catalog (BIBLE-03)', async ({ request }) => {
+	const response = await request.get(query + 'AMP&verse=1', {
+		headers: { cookie: 'fixture-bible=unavailable' }
+	});
+	expect(response.ok()).toBe(true);
+	expect(await response.json()).toEqual({
+		verses: [{ id: 1, text: 'Fixture AMP verse' }],
+		numVerses: 1
+	});
+});
+
+test('previews AMP John 3:16 before selecting a result (BIBLE-03)', async ({ page }) => {
+	await page.goto('/');
+	await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true', {
+		timeout: 20_000
+	});
+	await page.getByRole('button', { name: 'NIV', exact: true }).click();
+	await page.getByRole('button', { name: 'AMP', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'AMP', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Search by verse or phrase...' }).click();
+	await page.getByRole('searchbox').fill('John 3:16');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('button', { name: 'John 3:16' })).toBeVisible();
+	await expect(dialog.getByText('Fixture AMP John 3:16', { exact: true })).toBeVisible();
+});
+
+test('explains missing AMP access and lets the reader search another edition (BIBLE-03)', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const message = 'AMP is not enabled for this app in API.Bible.';
+	const response = await request.get(query + 'AMP&verse=1', {
+		headers: { cookie: 'fixture-bible=amp-unlicensed' }
+	});
+	expect(response.status()).toBe(503);
+	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(await response.json()).toEqual({ code: 'BIBLE_EDITION_UNAVAILABLE', message });
+
+	await page
+		.context()
+		.addCookies([{ name: 'fixture-bible', value: 'niv-and-amp-unavailable', url: baseURL! }]);
+	await page.goto('/');
+	await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true', {
+		timeout: 20_000
+	});
+	const picker = page.getByLabel('Search translation');
+	const search = page.getByRole('button', { name: 'Search by verse or phrase...' });
+	await picker.selectOption('AMP');
+	await search.click();
+	await page.getByRole('searchbox').fill('John 3:1');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('alert')).toHaveText(message);
+	await page.getByRole('searchbox').press('Escape');
+	await picker.selectOption('NKJV');
+	await search.click();
+	await page.getByRole('searchbox').fill('John 3:1');
+	await expect(dialog.getByRole('button', { name: 'John 3:1' })).toBeVisible();
+});
+
 test('uses a labeled API.Bible fallback during the YouVersion cooldown (RATE-LIMIT)', async ({
 	page,
 	request,
@@ -38,7 +98,7 @@ test('uses a labeled API.Bible fallback during the YouVersion cooldown (RATE-LIM
 	);
 
 	const headers = { cookie: 'fixture-bible=rate-limited' };
-	const alternateEdition = await request.get(query + 'AMP&verse=1', { headers });
+	const alternateEdition = await request.get(query + 'EASY&verse=1', { headers });
 	expect(alternateEdition.ok()).toBe(true);
 	expect(alternateEdition.headers()['cache-control']).toBe('no-store');
 	expect(await alternateEdition.json()).toMatchObject({
@@ -223,7 +283,8 @@ test('loads and reloads the initial verse (PRESENT-01)', async ({ page }) => {
 	});
 	await page.getByRole('button', { name: 'NIV', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'CPDV', exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'NIrV', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^(NIrV|EASY|TPT|NLT|NASB)$/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'AMP', exact: true })).toBeVisible();
 	await page.reload();
 	await expect(chapter).toBeVisible();
 });
@@ -244,7 +305,7 @@ test('keeps the home shell available after an initial provider outage (PRESENT-0
 		.getByRole('alert')
 		.filter({ hasText: 'The opening verse is unavailable' });
 	await expect(unavailable).toBeVisible();
-	await expect(page.getByRole('option', { name: 'NIrV', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('option', { name: /^(NIrV|EASY|TPT|NLT|NASB)$/ })).toHaveCount(0);
 	await page.getByLabel('Search translation').selectOption('NKJV');
 	await page.getByRole('button', { name: 'Search by verse or phrase...' }).click();
 	const dialog = page.getByRole('dialog');

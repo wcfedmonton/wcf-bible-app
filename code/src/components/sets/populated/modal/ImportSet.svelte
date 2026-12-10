@@ -4,7 +4,7 @@
 	import * as z from 'zod';
 	import Select from './import/Select.svelte';
 	import Selected from './import/Selected.svelte';
-	import { getDate, getTranslations } from '$lib/utils';
+	import { getDate, getTranslations, legacyTranslations } from '$lib/utils';
 	import { fetchVerse } from '$lib/bible/chapterServices';
 
 	let { showImportModal = $bindable() } = $props();
@@ -24,7 +24,7 @@
 	function validateJSON(json: object) {
 		const Verse = z.object({
 			orderId: z.number(),
-			translation: z.enum(['NIrV', ...getTranslations()]),
+			translation: z.enum([...legacyTranslations, ...getTranslations()]),
 			verseReference: z.string()
 		});
 

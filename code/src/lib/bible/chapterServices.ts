@@ -18,6 +18,8 @@ export type FetchChapterResult = {
 	displayTranslation?: BibleTranslation;
 };
 
+export class TranslationUnavailableError extends Error {}
+
 export async function fetchChapterVerses(
 	osis: OSISReference,
 	translation: string,
@@ -31,7 +33,15 @@ export async function fetchChapterVerses(
 	});
 	if (verse !== undefined) params.set('verse', String(verse));
 	const response = await fetchFn(`api/verses?${params}`, { signal });
-	if (!response.ok) throw new Error('Could not load chapter');
+	if (!response.ok) {
+		if (response.status === 503) {
+			const error = await response.json().catch(() => null);
+			if (error?.code === 'BIBLE_EDITION_UNAVAILABLE' && typeof error.message === 'string') {
+				throw new TranslationUnavailableError(error.message);
+			}
+		}
+		throw new Error('Could not load chapter');
+	}
 
 	const { verses, numVerses, fallbackTranslation } = await response.json();
 	if (!Array.isArray(verses)) throw new Error('Invalid chapter response');

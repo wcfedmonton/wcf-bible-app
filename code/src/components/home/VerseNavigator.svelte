@@ -1,14 +1,18 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import { type ContextValue, getTranslations } from '$lib/utils';
-	import { fetchVerse, getVerseReference } from '$lib/bible/chapterServices';
+	import {
+		fetchVerse,
+		getVerseReference,
+		TranslationUnavailableError
+	} from '$lib/bible/chapterServices';
 
 	let { dataState = $bindable(), fetchChapterData } = $props();
 
 	const translations = getTranslations();
 
 	let open = $state(false);
-	let translationError = $state(false);
+	let translationError = $state('');
 
 	const navigatingSet = $derived(getContext<ContextValue<boolean>>('navigatingSet'));
 </script>
@@ -105,7 +109,7 @@
 										class="w-full text-left px-2 py-1 text-sm text-[#d3413f] hover:bg-[#d3413f2e]/50 cursor-pointer"
 										onclick={async () => {
 											open = false;
-											translationError = false;
+											translationError = '';
 
 											try {
 												if (navigatingSet.value) {
@@ -118,8 +122,11 @@
 												} else {
 													await fetchChapterData(dataState.verseReference, translation);
 												}
-											} catch {
-												translationError = true;
+											} catch (cause) {
+												translationError =
+													cause instanceof TranslationUnavailableError
+														? cause.message
+														: 'Could not load that translation.';
 											}
 										}}
 									>
@@ -138,7 +145,7 @@
 						</p>
 					{/if}
 					{#if translationError}
-						<p role="alert" class="mb-3 text-extra_light_grey">Could not load that translation.</p>
+						<p role="alert" class="mb-3 text-extra_light_grey">{translationError}</p>
 					{/if}
 					<h3 class="font-serif text-2xl">
 						{dataState.verseData[dataState.selectedVerseIndex]?.text}

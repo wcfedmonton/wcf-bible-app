@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
-	import { fetchVerse } from '$lib/bible/chapterServices';
+	import { fetchVerse, TranslationUnavailableError } from '$lib/bible/chapterServices';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 	import { getTranslations, type ContextValue, type Verse } from '$lib/utils';
 
@@ -11,6 +11,7 @@
 	const translations: string[] = $derived(open ? getTranslations() : [selectedTranslation]);
 
 	let loading = $state(false);
+	let error = $state('');
 
 	const queryCopy = getContext<ContextValue<string>>('queryCopy');
 	const searchQuery = getContext<ContextValue<string>>('searchQuery');
@@ -70,6 +71,7 @@
 	onclick={(event) => {
 		if (!(event.target instanceof HTMLInputElement)) {
 			loading = false;
+			error = '';
 			searchQuery.value = '';
 			searchResults.value = [];
 			viewingSearchResults.value = false;
@@ -132,8 +134,17 @@
 		onkeydown={async ({ key }) => {
 			if (key === 'Enter' && searchQuery.value.trim() !== '') {
 				loading = true; // activate loading state
+				error = '';
 
-				await updateSearchResults();
+				try {
+					await updateSearchResults();
+				} catch (cause) {
+					if (!(cause instanceof TranslationUnavailableError)) throw cause;
+					error = cause.message;
+					viewingSearchResults.value = false;
+					loading = false;
+					return;
+				}
 
 				loading = false;
 
@@ -171,6 +182,10 @@
 		</div>
 	{/if}
 </div>
+
+{#if error}
+	<p role="alert" class="mx-auto mt-3 w-[94%] text-sm text-[#ffa4a2]">{error}</p>
+{/if}
 
 <div class="flex justify-center">
 	<div class="w-[94%] mt-[1.2rem] border-b border-border_accent"></div>

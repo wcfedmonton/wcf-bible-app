@@ -1,5 +1,10 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { BibleProviderError, getVerses, isBibleTranslation } from '$lib/server/bible';
+import {
+	BibleEditionUnavailableError,
+	BibleProviderError,
+	getVerses,
+	isBibleTranslation
+} from '$lib/server/bible';
 import { parseQuery } from '$lib/shared/format';
 
 export const GET: RequestHandler = async ({ url }) => {
@@ -36,6 +41,12 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 	} catch (error) {
 		if (!(error instanceof BibleProviderError)) throw error;
+		if (error instanceof BibleEditionUnavailableError) {
+			return json(
+				{ code: 'BIBLE_EDITION_UNAVAILABLE', message: error.message },
+				{ status: 503, headers: errorHeaders }
+			);
+		}
 		return json(
 			{
 				code: 'BIBLE_PROVIDER_UNAVAILABLE',

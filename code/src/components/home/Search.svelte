@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { fetchChapterVerses } from '$lib/bible/chapterServices';
+	import { fetchChapterVerses, TranslationUnavailableError } from '$lib/bible/chapterServices';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 	import { parseQuery } from '$lib/shared/format';
 	import type { BibleTranslation } from '$lib/server/bible';
@@ -97,8 +97,13 @@
 			if (controller.signal.aborted) return;
 			results = [...results, ...previews.filter((result) => result !== undefined)];
 			remaining = references.slice(pageSize);
-		} catch {
-			if (!controller.signal.aborted) error = 'Could not load verses. Try again.';
+		} catch (cause) {
+			if (!controller.signal.aborted) {
+				error =
+					cause instanceof TranslationUnavailableError
+						? cause.message
+						: 'Could not load verses. Try again.';
+			}
 		} finally {
 			if (!controller.signal.aborted) loading = false;
 		}
@@ -125,8 +130,11 @@
 		try {
 			await fetchChapterData(reference);
 			closeSearch();
-		} catch {
-			error = 'Could not open this verse. Try again.';
+		} catch (cause) {
+			error =
+				cause instanceof TranslationUnavailableError
+					? cause.message
+					: 'Could not open this verse. Try again.';
 		} finally {
 			opening = false;
 		}

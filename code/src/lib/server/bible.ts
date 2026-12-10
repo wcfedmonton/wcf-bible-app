@@ -1,7 +1,11 @@
 import { YVP_APP_KEY, API_BIBLE_APP_KEY } from '$env/static/private';
 
 import { getUSFMReferences, type OSISReference } from '$lib/shared/format';
-import { BibleProviderError, createBibleHttpClient } from './bibleHttp';
+import {
+	BibleEditionUnavailableError,
+	BibleProviderError,
+	createBibleHttpClient
+} from './bibleHttp';
 import { getOpenBibleChapter, isOpenBibleTranslation } from './openBible';
 
 import YVTranslationsMap from '../shared/YVTranslations.json' with { type: 'json' };
@@ -13,7 +17,7 @@ export type BibleTranslation =
 	| keyof typeof APIBibleTranslationsMap
 	| keyof typeof OpenBibleTranslations;
 
-export { BibleProviderError } from './bibleHttp';
+export { BibleEditionUnavailableError, BibleProviderError } from './bibleHttp';
 
 type VerseResult = { verses: Verse[]; expiresAt: number; fallbackTranslation?: BibleTranslation };
 
@@ -46,6 +50,8 @@ const readApiBible = createBibleHttpClient((payload: unknown) => {
 	return payload.data.content;
 }, true);
 
+const apiBibleHeaders = { 'api-key': API_BIBLE_APP_KEY, Accept: 'application/json' };
+
 export function isBibleTranslation(value: string | null): value is BibleTranslation {
 	return (
 		value !== null &&
@@ -76,12 +82,11 @@ export async function getVerses(
 	translation: BibleTranslation,
 	preview = false
 ): Promise<VerseResult> {
-	if (isOpenBibleTranslation(translation) || translation === 'NIV') {
-		const result =
-			translation === 'NIV'
-				? await queryAPIBible(osis, translation)
-				: await getOpenBibleChapter(osis, translation);
-		return selectVerses(result, osis, preview);
+	if (translation === 'NIV' || translation === 'AMP') {
+		return selectVerses(await queryAPIBible(osis, translation), osis, preview);
+	}
+	if (isOpenBibleTranslation(translation)) {
+		return selectVerses(await getOpenBibleChapter(osis, translation), osis, preview);
 	}
 
 	let apiBibleTranslation = translation;
@@ -191,24 +196,19 @@ async function queryYVP(
 async function queryAPIBible(osis: OSISReference, translation: BibleTranslation) {
 	const verseReferences = getUSFMReferences(osis);
 	const verseRange = `${verseReferences[0]}-${verseReferences[osis.numVerses - 1]}`;
-	const bibleId: string =
-		APIBibleTranslationsMap[translation as keyof typeof APIBibleTranslationsMap];
 
 	// make request to API
 	const queryParams =
 		'content-type=json&include-notes=false&include-titles=false' +
 		'&include-chapter-numbers=false&include-verse-numbers=false' +
 		'&include-verse-spans=false&use-org-id=false';
-	const requestUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${verseRange}?${queryParams}`;
-
 	const verseTextMap = Object.fromEntries(verseReferences.map((key) => [key, '']));
 	let expiresAt: number;
 	let upstreamStatus: number | null = null;
 	try {
-		const result = await readApiBible(requestUrl, {
-			'api-key': API_BIBLE_APP_KEY,
-			Accept: 'application/json'
-		});
+		const bibleId = APIBibleTranslationsMap[translation as keyof typeof APIBibleTranslationsMap];
+		const requestUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${verseRange}?${queryParams}`;
+		const result = await readApiBible(requestUrl, apiBibleHeaders);
 		upstreamStatus = 200;
 		expiresAt = result.expiresAt;
 		for (const verseObject of result.data) {
@@ -223,9 +223,16 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 			translation,
 			book: osis.book,
 			chapter: osis.chapter,
+			reason: providerError.message,
 			upstreamStatus: providerError.upstreamStatus,
 			retryAfter: providerError.retryAfter
 		});
+		if (translation === 'AMP' && providerError.upstreamStatus === 403) {
+			throw new BibleEditionUnavailableError(
+				'AMP is not enabled for this app in API.Bible.',
+				providerError.upstreamStatus
+			);
+		}
 		throw providerError;
 	}
 

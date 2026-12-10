@@ -110,12 +110,9 @@ export function getDate() {
 	return `${month} ${Number(day)}, ${year}`;
 }
 
-/**
- * Gets a sorted, deduplicated list of all available Bible translations
- * from both YouVersion and API Bible sources.
- *
- * @returns {string[]} Sorted array of unique translation keys
- */
+export const legacyTranslations = ['NIrV', 'EASY', 'TPT', 'NLT', 'NASB'] as const;
+
+/** Returns the sorted translation options offered in the app. */
 export function getTranslations() {
 	const translations = [
 		...new Set([
@@ -124,7 +121,7 @@ export function getTranslations() {
 			...Object.keys(OpenBibleTranslations)
 		])
 	]
-		.filter((translation) => translation !== 'NIrV')
+		.filter((translation) => !legacyTranslations.some((legacy) => legacy === translation))
 		.sort();
 
 	return translations;

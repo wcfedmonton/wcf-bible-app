@@ -1,6 +1,7 @@
 const apiBibleOrigin = 'https://rest.api.bible';
 const nivId = '78a9f6124f344018-01';
-const supportedIds = new Set(['63097d2a0a2f7db3-01', '06125adad2d5898a-01']);
+const ampFixtureId = 'a81b73293d3080c9-01';
+const supportedIds = new Set(['63097d2a0a2f7db3-01', '06125adad2d5898a-01', ampFixtureId]);
 
 export function installApiBibleFixture(getMode: () => string | undefined) {
 	const originalFetch = globalThis.fetch;
@@ -9,9 +10,17 @@ export function installApiBibleFixture(getMode: () => string | undefined) {
 		const url = URL.parse(input instanceof Request ? input.url : String(input));
 		if (url?.origin !== apiBibleOrigin) return originalFetch(input, init);
 
+		if (url.pathname === '/v1/bibles') return Response.json({ data: [] });
+
 		const [, , , bible, , range] = url.pathname.split('/');
+		if (
+			bible === ampFixtureId &&
+			(getMode() === 'amp-unlicensed' || getMode() === 'niv-and-amp-unavailable')
+		) {
+			return Response.json({ message: 'AMP unavailable' }, { status: 403 });
+		}
 		if (bible === nivId) {
-			if (getMode() === 'niv-unavailable') {
+			if (getMode() === 'niv-unavailable' || getMode() === 'niv-and-amp-unavailable') {
 				return Response.json({ message: 'NIV unavailable' }, { status: 403 });
 			}
 			const [start, end] = range.split('-');
@@ -36,18 +45,27 @@ export function installApiBibleFixture(getMode: () => string | undefined) {
 		}
 
 		const verseId = range.split('-')[0];
-		return Response.json({
-			data: {
-				content: [
-					{
-						items: [
-							{ type: 'tag', items: [{ attrs: { verseId }, text: 'Fixture' }] },
-							{ attrs: { verseId }, text: 'API.Bible verse' }
-						]
-					}
-				]
-			}
-		});
+		return Response.json(
+			{
+				data: {
+					content: [
+						{
+							items: [
+								{ type: 'tag', items: [{ attrs: { verseId }, text: 'Fixture' }] },
+								{
+									attrs: { verseId },
+									text: bible === ampFixtureId ? 'AMP verse' : 'API.Bible verse'
+								},
+								...(bible === ampFixtureId && verseId === 'JHN.3.1'
+									? [{ attrs: { verseId: 'JHN.3.16' }, text: 'Fixture AMP John 3:16' }]
+									: [])
+							]
+						}
+					]
+				}
+			},
+			bible === ampFixtureId ? { headers: { 'Cache-Control': 'no-store' } } : undefined
+		);
 	};
 
 	return () => {
