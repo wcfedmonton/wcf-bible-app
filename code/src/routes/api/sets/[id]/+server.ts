@@ -1,17 +1,16 @@
-import { GATEWAY_ENDPOINT } from '$env/static/private';
+import type { RequestHandler } from './$types';
+import { proxySetRequest } from '$lib/server/setGateway';
 
-export async function DELETE({ request, fetch }) {
-	const body = await request.json();
+export const DELETE: RequestHandler = async ({ request, params, cookies, fetch }) => {
+	if (!cookies.get('idToken'))
+		return Response.json({ message: 'Sign in required.' }, { status: 401 });
+	const body = await request.json().catch(() => undefined);
+	if (params.id !== body?.item?.id) {
+		return Response.json({ message: 'Verse set ID does not match the request.' }, { status: 400 });
+	}
 
-	await fetch(`${GATEWAY_ENDPOINT}/sets/${body.item.id}`, {
+	return proxySetRequest(fetch, `/sets/${encodeURIComponent(params.id)}`, {
 		method: 'DELETE',
-		body: JSON.stringify(body)
+		body: JSON.stringify({ item: { id: params.id }, tableName: 'VerseSets' })
 	});
-
-	return new Response(JSON.stringify({ message: 'Set deleted sucessfully.' }), {
-		status: 200,
-		headers: {
-			'Content-Type': 'application/json'
-		}
-	});
-}
+};

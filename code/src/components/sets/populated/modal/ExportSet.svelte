@@ -15,7 +15,6 @@
 
 	let email = $state('');
 	let selectedIndex = $state(0);
-	const validEmail = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
 
 	function toFileName(title: string) {
 		return (
@@ -87,7 +86,8 @@
 			class="w-full h-11 px-3 mb-2 bg-light_grey/8 border border-border_accent rounded outline-none"
 		/>
 
-		<FooterButton action="Send" disabledCondition={!validEmail} eventHandler={() => {}} />
+		<p class="mb-2 text-sm text-light_grey">Email delivery is coming soon.</p>
+		<FooterButton action="Send" disabledCondition={true} />
 	{:else}
 		<div
 			class="flex flex-row items-center px-3 mb-2 gap-2 w-full h-13 border border-border_accent rounded"
