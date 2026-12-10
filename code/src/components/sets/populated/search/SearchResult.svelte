@@ -4,12 +4,13 @@
 	import { Verse } from '$lib/Verse';
 	import { getContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
-	import { getDate, type ContextValue } from '$lib/utils';
+	import type { ContextValue } from '$lib/utils';
+	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	const setWrite = getContext<SetMutationState>('setWrite');
 
 	const { searchResult, index }: { searchResult: Verse; index: number } = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
 	const searchResults = getContext<ContextValue<VerseSet[]>>('searchResults');
 	const showBottomBorder = $derived(index < searchResults.value.length - 1);
@@ -40,22 +41,30 @@
 		<Button
 			icon={add}
 			prompt="Add"
-			eventHandler={async () => {
-				// reassign the context object, so it tracks the new values
-
-				const index = verseSets.value.findIndex((set) => set.id === selectedVerseSetId.value);
-				const verseToAdd = new Verse(searchResult);
-				verseSets.value[index] = new VerseSet(
-					verseSets.value[index].id,
-					verseSets.value[index].name,
-					getDate(),
-					[...verseSets.value[index].verses, new Verse(searchResult)]
-				);
-
-				await verseToAdd.saveVerse();
-				await selectedVerseSet.value.saveVerseSet();
-				selectedVerseSet.value.verses.push(verseToAdd);
-			}}
+			disabledCondition={setWrite.pending}
+			eventHandler={() =>
+				runSetMutation(setWrite, 'Could not add the verse. Try again.', async () => {
+					const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
+					if (!set || searchResult.verseSetId !== set.id) return;
+					const verse = new Verse({
+						...searchResult,
+						orderId: Math.max(0, ...set.verses.map((entry) => entry.orderId)) + 1
+					});
+					await verse.saveVerse();
+					const replacement = new VerseSet(set.id, set.name, set.lastEdited, [
+						...set.verses,
+						verse
+					]);
+					try {
+						await replacement.saveVerseSet();
+					} catch (error) {
+						await Promise.allSettled([verse.deleteFromSet()]);
+						throw error;
+					}
+					verseSets.value = verseSets.value.map((entry) =>
+						entry.id === set.id ? replacement : entry
+					);
+				})}
 		/>
 	</div>
 </div>

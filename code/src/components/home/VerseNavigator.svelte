@@ -24,7 +24,12 @@
 		}
 	}}
 	onkeydown={(event) => {
-		if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
+		if (
+			event.defaultPrevented ||
+			(event.target instanceof Element &&
+				event.target.closest('dialog[open], input, textarea, select, [contenteditable]'))
+		)
+			return;
 
 		if (event.key === 'ArrowRight' && dataState.selectedVerseIndex < dataState.verseLimit - 1) {
 			dataState.selectedVerseIndex += 1;

@@ -3,6 +3,8 @@
 	import VerseSetReference from './set-sidebar/VerseSetReference.svelte';
 
 	import { VerseSet } from '$lib/VerseSet';
+	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	const setWrite = getContext<SetMutationState>('setWrite');
 	import { getContext, setContext } from 'svelte';
 	import { getDate, type ContextValue } from '$lib/utils';
 
@@ -41,16 +43,12 @@
 	setContext('lastSetToOpenEdit', lastSetToOpenEdit);
 
 	async function addVerseSet() {
-		// request to send a new verse will be created here
-		const newSet = new VerseSet(crypto.randomUUID(), 'Untitled', getDate(), []);
-
-		allSets.value.push(newSet);
-		await newSet.saveVerseSet();
-
-		if (sets.length === 1) {
-			// handles the case for selection when the user adds their first verse set
-			selectedVerseSetId.value = sets[0].id;
-		}
+		await runSetMutation(setWrite, 'Could not create the verse set. Try again.', async () => {
+			const newSet = new VerseSet(crypto.randomUUID(), 'Untitled', getDate(), []);
+			await newSet.saveVerseSet();
+			allSets.value.push(newSet);
+			if (!selectedVerseSetId.value) selectedVerseSetId.value = newSet.id;
+		});
 	}
 </script>
 
@@ -60,7 +58,12 @@
 			<p class="text-[0.7rem] text-[#777a7d] tracking-wider">ALL SETS</p>
 
 			<div class="flex flex-row justify-between">
-				<Button eventHandler={addVerseSet} prompt="New Set" icon={add} />
+				<Button
+					eventHandler={addVerseSet}
+					prompt="New Set"
+					icon={add}
+					disabledCondition={setWrite.pending}
+				/>
 				<Button eventHandler={() => (showImportModal = true)} prompt="Import Set" icon={download} />
 			</div>
 		</div>

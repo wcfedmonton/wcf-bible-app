@@ -4,12 +4,20 @@ import type { Verse, VerseSet } from '../../src/lib/utils';
 type Fixture = {
 	sets: VerseSet[];
 	failCreateWith?: number;
+	enforceAccess?: boolean;
 	failVerseWriteAt?: number;
 	writes: number;
 };
 
 export function createGatewayFixture() {
 	const users = new Map<string, Fixture>();
+
+	function canAccess(fixture: Fixture, authorization?: string) {
+		if (!fixture.enforceAccess) return true;
+		if (!authorization?.startsWith('fixture.')) return false;
+		const { sub } = JSON.parse(Buffer.from(authorization.split('.')[1], 'base64').toString('utf8'));
+		return users.get(sub) === fixture;
+	}
 
 	function fixtureForSet(id: string) {
 		return [...users.values()].find(({ sets }) => sets.some((set) => set.id === id));
@@ -26,7 +34,12 @@ export function createGatewayFixture() {
 			const defaultSets = [
 				{ id: 'test-set', name: 'Fixture set', lastEdited: 'Dec 10, 2026', verses: [] }
 			];
-			send(200, users.get(id)?.sets ?? (id === 'test-user' ? defaultSets : []));
+			const fixture = users.get(id);
+			if (fixture && !canAccess(fixture, request.headers.authorization)) {
+				send(403, { message: 'Fixture access denied' });
+				return;
+			}
+			send(200, fixture?.sets ?? (id === 'test-user' ? defaultSets : []));
 			return;
 		}
 
@@ -66,6 +79,15 @@ export function createGatewayFixture() {
 		const fixture = fixtureForSet(id);
 		const set = fixture?.sets.find((set) => set.id === id);
 		if (!fixture || !set) return send(404, {});
+		if (!canAccess(fixture, request.headers.authorization)) {
+			return send(403, { message: 'Fixture access denied' });
+		}
+
+		if (resource === 'sets' && !child && request.method === 'DELETE') {
+			fixture.sets = fixture.sets.filter((entry) => entry.id !== id);
+			send(200, {});
+			return;
+		}
 
 		if (resource === 'sets' && child === 'verses') {
 			const { item } = JSON.parse(raw) as { item: Verse };

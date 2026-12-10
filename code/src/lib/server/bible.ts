@@ -7,6 +7,7 @@ import {
 	createBibleHttpClient
 } from './bibleHttp';
 import { getOpenBibleChapter, isOpenBibleTranslation } from './openBible';
+import { cleanT4TVerse } from './t4tText';
 
 import YVTranslationsMap from '../shared/YVTranslations.json' with { type: 'json' };
 import APIBibleTranslationsMap from '../shared/APIBibleTranslations.json' with { type: 'json' };
@@ -238,7 +239,10 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 
 	const verses: Verse[] = Array.from({ length: verseReferences.length }, (_, i) => ({
 		id: parseInt(verseReferences[i].split('.')[2]),
-		text: verseTextMap[verseReferences[i]].trim()
+		text:
+			translation === 'T4T'
+				? cleanT4TVerse(verseTextMap[verseReferences[i]])
+				: verseTextMap[verseReferences[i]].trim()
 	})).filter((v) => v.text);
 
 	return { verses, expiresAt: verses.length ? expiresAt : 0 };

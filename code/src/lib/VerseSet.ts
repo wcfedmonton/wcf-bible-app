@@ -1,61 +1,51 @@
-import { Verse } from './Verse';
-
+import type { Verse } from './Verse';
+import { requestSetMutation } from '$lib/setMutations';
 import { getDate } from '$lib/utils';
 
 export class VerseSet {
 	id: string;
 	name: string;
 	lastEdited: string;
-
 	verses: Verse[];
 
 	constructor(id: string, name: string, lastEdited: string, verses: Verse[]) {
 		this.id = id;
 		this.name = name;
 		this.lastEdited = lastEdited;
-
 		this.verses = verses;
 	}
 
-	/**
-	 * Upserts the set into the database.
-	 *
-	 * @param newName - The new name of the verse set.
-	 */
-	async saveVerseSet(newName?: string) {
-		this.name = newName ?? this.name;
-		this.lastEdited = getDate();
-
-		fetch('api/sets', {
-			method: 'POST',
-			body: JSON.stringify({
-				item: {
-					id: this.id,
-					name: this.name,
-					lastEdited: this.lastEdited
-				},
-				tableName: 'VerseSets'
-			})
-		});
+	async saveVerseSet(newName = this.name) {
+		const lastEdited = getDate();
+		await requestSetMutation(
+			'/api/sets',
+			'POST',
+			{ id: this.id, name: newName, lastEdited },
+			'VerseSets'
+		);
+		this.name = newName;
+		this.lastEdited = lastEdited;
 	}
 
-	/**
-	 * Deletes this verse set.
-	 * Sends a request to the database to persist the deletion.
-	 */
 	async delete() {
-		fetch(`api/sets/${this.id}`, {
-			method: 'DELETE',
-			body: JSON.stringify({
-				item: {
-					id: this.id
-				},
-				tableName: 'VerseSets'
-			})
-		});
+		const removals = await Promise.allSettled(this.verses.map((verse) => verse.deleteFromSet()));
+		try {
+			if (removals.some((result) => result.status === 'rejected')) {
+				throw new Error('Some verses could not be removed.');
+			}
+			await this.deleteMetadata();
+		} catch (error) {
+			await Promise.allSettled(this.verses.map((verse) => verse.saveVerse()));
+			throw error;
+		}
+	}
 
-		// simultaneously send delete requests for each verse in the set
-
-		Promise.allSettled(this.verses.map((verse) => verse.deleteFromSet()));
+	async deleteMetadata() {
+		await requestSetMutation(
+			`/api/sets/${encodeURIComponent(this.id)}`,
+			'DELETE',
+			{ id: this.id },
+			'VerseSets'
+		);
 	}
 }
