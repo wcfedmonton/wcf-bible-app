@@ -27,7 +27,9 @@
 	 */
 	async function updateSearchResults() {
 		const searchRequests: ReturnType<typeof fetchVerse>[] = [];
-		const suggestions = (await generateAutoSuggestions(searchQuery.value)).slice(0, 3);
+		const suggestions = (
+			await generateAutoSuggestions(searchQuery.value, undefined, selectedTranslation)
+		).slice(0, 3);
 
 		if (suggestions.length === 0) {
 			searchResults.value = [];

@@ -67,8 +67,8 @@
 		try {
 			const references = loadMore
 				? remaining
-				: [...new Set(await generateAutoSuggestions(term, signal))];
-			const previews = await Promise.all(
+				: [...new Set(await generateAutoSuggestions(term, signal, currentTranslation))];
+			const previews = await Promise.allSettled(
 				references.slice(0, pageSize).map(async (reference) => {
 					const osis = parseQuery(reference);
 					if (!osis) return;
@@ -95,8 +95,15 @@
 			);
 
 			if (controller.signal.aborted) return;
-			results = [...results, ...previews.filter((result) => result !== undefined)];
+			const loaded = previews.flatMap((preview) =>
+				preview.status === 'fulfilled' && preview.value ? [preview.value] : []
+			);
+			results = [...results, ...loaded];
 			remaining = references.slice(pageSize);
+			if (!results.length) {
+				const failed = previews.find((preview) => preview.status === 'rejected');
+				if (failed) throw failed.reason;
+			}
 		} catch (cause) {
 			if (!controller.signal.aborted) {
 				error =
@@ -275,11 +282,11 @@
 									disabled={opening}
 									onclick={() => selectResult(result.reference)}
 									class={[
-										'flex w-full cursor-pointer items-start justify-between gap-4 rounded px-3 py-4 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset',
+										'block w-full cursor-pointer rounded px-3 py-4 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset',
 										index === selectedIndex && 'bg-white/10'
 									]}
 								>
-									<span class="min-w-0">
+									<span>
 										<span class="block text-sm font-semibold text-[#f1807e]">
 											{result.reference}
 											{#if result.fallbackTranslation}
@@ -294,7 +301,6 @@
 											>{result.text}</span
 										>
 									</span>
-									<span aria-hidden="true" class="text-light_grey">→</span>
 								</button>
 							</li>
 						{/each}
@@ -317,9 +323,7 @@
 						More results
 					</button>
 				{:else if !error && !results.length}
-					<p role="status" class="py-5 text-sm text-light_grey">
-						No verses found in {translation}.
-					</p>
+					<p role="status" class="py-5 text-sm text-light_grey">No results found.</p>
 				{/if}
 			{/if}
 		</div>

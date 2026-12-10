@@ -30,10 +30,13 @@ export function installApiBibleFixture(getMode: () => string | undefined) {
 				data: {
 					content: [
 						{
-							items: Array.from({ length: count }, (_, index) => {
-								const verseId = `${chapter}.${index + 1}`;
-								return { attrs: { verseId }, text: `Initial fixture verse ${verseId}` };
-							})
+							items: [
+								...(chapter.startsWith('PSA.') ? [{ type: 'text', text: ' ' }] : []),
+								...Array.from({ length: count }, (_, index) => {
+									const verseId = `${chapter}.${index + 1}`;
+									return { attrs: { verseId }, text: `Initial fixture verse ${verseId}` };
+								})
+							]
 						}
 					]
 				}

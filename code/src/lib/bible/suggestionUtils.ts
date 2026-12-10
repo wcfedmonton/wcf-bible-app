@@ -7,16 +7,23 @@ import { parseQuery } from '$lib/shared/format';
 /** Generates auto-suggestions for Bible verse references based on user input.*/
 export async function generateAutoSuggestions(
 	userInput: string,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	translation?: string
 ): Promise<string[]> {
 	const bcv = new bcv_parser(lang);
 	const {
+		entities,
 		passage: { books: parsed }
 	} = bcv.parse(userInput);
 
-	if (!parsed[0]) {
-		// if there is no bible chapter/verse reference in the user input, we perform a phrase search instead
+	// A book abbreviation in a quote (such as "so") is not a chapter reference.
+	const bookOnly = parsed[0]?.value.toLowerCase() === userInput.trim().toLowerCase();
+	const hasChapter = entities.some(
+		(entity: { passages: { start: { c?: number } }[] }) => entity.passages[0]?.start.c !== undefined
+	);
+	if (!bookOnly && !hasChapter) {
 		const params = new URLSearchParams({ query: userInput });
+		if (translation) params.set('translation', translation);
 		const res = await fetch(`api/references?${params.toString()}`, { signal });
 		if (signal && !res.ok) throw new Error('Could not search for references');
 		const { suggestions } = await res.json();

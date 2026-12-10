@@ -2,13 +2,6 @@ import { expect, test } from '@playwright/test';
 
 const query = '/api/verses?query=John.3&translation=';
 
-function knownRegression() {
-	test.fail(
-		process.env.PROVIDER_STRICT !== '1',
-		'Known Bible-provider regression from TEST_PLAN.md'
-	);
-}
-
 test('routes NIV and NKJV directly to API.Bible (BIBLE-03)', async ({ request }) => {
 	const niv = await request.get(query + 'NIV', {
 		headers: { cookie: 'fixture-bible=unavailable' }
@@ -262,7 +255,6 @@ test('returns suggestions for encoded phrases and empty suggestions for blank in
 
 test('retains a valid phrase result beside an unmapped book (BIBLE-04)', async ({ request }) => {
 	const response = await request.get('/api/references?query=fixture%20unknown%20book');
-	knownRegression();
 	expect(await response.json()).toEqual({ suggestions: ['John 3:16'] });
 });
 
@@ -270,7 +262,6 @@ test('reports a phrase provider outage distinctly from no matches (BIBLE-04)', a
 	request
 }) => {
 	const response = await request.get('/api/references?query=fixture%20unavailable');
-	knownRegression();
 	expect(response.status()).toBeGreaterThanOrEqual(500);
 });
 

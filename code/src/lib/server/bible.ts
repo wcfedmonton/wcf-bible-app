@@ -245,8 +245,8 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 }
 
 type VerseInfo = {
-	attrs: {
-		verseId: string;
+	attrs?: {
+		verseId?: string;
 	};
 	text: string;
 };
@@ -257,7 +257,7 @@ type TagVerseItem = {
 	text: string;
 };
 
-type TextVerseItem = { type?: undefined } & VerseInfo;
+type TextVerseItem = { type?: 'text' } & VerseInfo;
 type VerseItem = TagVerseItem | TextVerseItem;
 
 /**
@@ -279,9 +279,12 @@ function processVerseObject(
 	verseTextMap: Record<string, string>
 ) {
 	verseObj.items.forEach((item) => {
+		const verseId = item.type === 'tag' ? item.items[0]?.attrs?.verseId : item.attrs?.verseId;
+		// API.Bible includes standalone formatting text that is not attached to a verse.
+		if (!verseId || !Object.hasOwn(verseTextMap, verseId)) return;
+
 		if (item.type === 'tag') {
 			// tags must be handled differently since they're stored individually
-			const verseId = item.items[0].attrs.verseId;
 
 			// concatenate all subItem texts as-is
 			item.items.forEach((subItem: VerseItem) => {
@@ -297,7 +300,6 @@ function processVerseObject(
 				.replace(/\s+,/g, ',') // remove any whitespace **before a comma**, leaving just the comma
 				.trim();
 		} else {
-			const verseId = item.attrs.verseId;
 			const lastChar = verseTextMap[verseId][verseTextMap[verseId].length - 1];
 
 			let text = verseTextMap[verseId] + (lastChar === ' ' ? '' : ' ') + item.text; // verify the last added phrase ends with a space
