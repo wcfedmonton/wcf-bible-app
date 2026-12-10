@@ -77,7 +77,7 @@
 					>
 						{navigatingSet.value
 							? dataState.verseData[dataState.selectedVerseIndex].translation
-							: dataState.translation}
+							: (dataState.displayTranslation ?? dataState.translation)}
 						<span
 							class="absolute ml-2 right-1 top-1/2 -translate-y-1/2 pointer-events-none text-[#d3413f]"
 						>
@@ -113,7 +113,7 @@
 													const updated = await fetchVerse(verse.verseReference, translation);
 													if (!updated) throw new Error('Verse is unavailable');
 													verse.text = updated.text;
-													verse.translation = translation;
+													verse.translation = updated.translation;
 													dataState.translation = translation;
 												} else {
 													await fetchChapterData(dataState.verseReference, translation);
@@ -132,6 +132,11 @@
 				</div>
 
 				<div class="w-(100%) pt-4">
+					{#if !navigatingSet.value && dataState.displayTranslation}
+						<p class="mb-3 text-extra_light_grey">
+							Showing {dataState.displayTranslation} while {dataState.translation} is rate limited.
+						</p>
+					{/if}
 					{#if translationError}
 						<p role="alert" class="mb-3 text-extra_light_grey">Could not load that translation.</p>
 					{/if}

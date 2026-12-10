@@ -5,8 +5,14 @@ import { parseQuery } from '$lib/shared/format';
 export const GET: RequestHandler = async ({ url }) => {
 	const query = url.searchParams.get('query');
 	const translation = url.searchParams.get('translation');
+	const osis = query ? parseQuery(query) : null;
+	const verse = url.searchParams.get('verse');
 	const errorHeaders = { 'Cache-Control': 'no-store' };
-	if (!query || !parseQuery(query) || !isBibleTranslation(translation)) {
+	if (
+		!osis ||
+		!isBibleTranslation(translation) ||
+		(verse !== null && (!/^[1-9]\d*$/.test(verse) || Number(verse) > osis.numVerses))
+	) {
 		return json(
 			{
 				code: 'INVALID_VERSE_LOOKUP',
@@ -17,10 +23,16 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	try {
-		const verses = await getVerses(query, translation);
+		if (verse !== null) osis.selectedVerse = Number(verse);
+		const { verses, expiresAt, fallbackTranslation } = await getVerses(
+			osis,
+			translation,
+			verse !== null
+		);
+		const maxAge = Math.floor((expiresAt - Date.now()) / 1_000);
 		return json(
-			{ verses, numVerses: verses.length },
-			{ headers: { 'Cache-Control': `public, max-age=${3600 * 24 * 30}` } }
+			{ verses, numVerses: verses.length, fallbackTranslation },
+			{ headers: maxAge > 0 ? { 'Cache-Control': `public, max-age=${maxAge}` } : errorHeaders }
 		);
 	} catch (error) {
 		if (!(error instanceof BibleProviderError)) throw error;
@@ -29,7 +41,12 @@ export const GET: RequestHandler = async ({ url }) => {
 				code: 'BIBLE_PROVIDER_UNAVAILABLE',
 				message: 'Verse text is temporarily unavailable for this translation.'
 			},
-			{ status: 503, headers: errorHeaders }
+			{
+				status: 503,
+				headers: error.retryAfter
+					? { ...errorHeaders, 'Retry-After': String(error.retryAfter) }
+					: errorHeaders
+			}
 		);
 	}
 };

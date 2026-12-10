@@ -25,7 +25,7 @@
 	 * the search results have been updated.
 	 */
 	async function updateSearchResults() {
-		const searchRequests: Promise<Record<string, string>>[] = [];
+		const searchRequests: ReturnType<typeof fetchVerse>[] = [];
 		const suggestions = (await generateAutoSuggestions(searchQuery.value)).slice(0, 3);
 
 		if (suggestions.length === 0) {
@@ -53,7 +53,7 @@
 					verseSetId: selectedVerseSet.value.id, // set to an empty string for now, but once added to the set the value will be set
 					text: resolved[index].text,
 					verseReference: suggestion,
-					translation: selectedTranslation,
+					translation: resolved[index].translation,
 					orderId:
 						selectedVerseSet.value.verses.length > 0
 							? selectedVerseSet.value.verses[selectedVerseSet.value.verses.length - 1].orderId + 1

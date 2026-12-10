@@ -1,6 +1,7 @@
 import type { Cookies } from '@sveltejs/kit';
 import YVTranslations from '$lib/shared/YVTranslations.json' with { type: 'json' };
 import APIBibleTranslations from '$lib/shared/APIBibleTranslations.json' with { type: 'json' };
+import OpenBibleTranslations from '$lib/shared/OpenBibleTranslations.json' with { type: 'json' };
 
 export type FormState = {
 	full_name?: string;
@@ -117,8 +118,14 @@ export function getDate() {
  */
 export function getTranslations() {
 	const translations = [
-		...new Set([...Object.keys(YVTranslations), ...Object.keys(APIBibleTranslations)])
-	].sort();
+		...new Set([
+			...Object.keys(YVTranslations),
+			...Object.keys(APIBibleTranslations),
+			...Object.keys(OpenBibleTranslations)
+		])
+	]
+		.filter((translation) => translation !== 'NIrV')
+		.sort();
 
 	return translations;
 }

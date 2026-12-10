@@ -1,0 +1,9 @@
+{
+	"ASV": { "aoLab": "eng_asv", "midvash": "asv" },
+	"BSB": { "aoLab": "BSB", "midvash": "bsb" },
+	"CPDV": { "aoLab": null, "midvash": "cpdv" },
+	"FBV": { "aoLab": "eng_fbv", "midvash": "fbv" },
+	"GNV": { "aoLab": "eng_gnv", "midvash": "geneva1599" },
+	"LSV": { "aoLab": "eng_lsv", "midvash": "lsv" },
+	"WMB": { "aoLab": "eng_wmb", "midvash": "wmb" }
+}

@@ -6,13 +6,15 @@
 	import AuthenticatedSidebar from '../components/home/sidebar/authenticated/AuthenticatedSidebar.svelte';
 
 	import { setContext } from 'svelte';
-	import { fetchChapter } from '$lib/bible/chapterServices';
+	import { fetchChapter, type FetchChapterResult } from '$lib/bible/chapterServices';
 	import { getTranslations } from '$lib/utils';
 	import type { BibleTranslation } from '$lib/server/bible';
 
 	const { data: initialData } = $props();
 
-	let dataState = $state({ ...initialData.initialVerse });
+	let dataState = $state<FetchChapterResult & { translation: BibleTranslation }>({
+		...initialData.initialVerse
+	});
 	setContext('dataState', { value: dataState });
 
 	const selectedSetIndex = $state({ value: -1 });

@@ -1,21 +1,57 @@
-import { ApiClient, BibleClient } from '@youversion/platform-core';
 import { YVP_APP_KEY, API_BIBLE_APP_KEY } from '$env/static/private';
 
-import { parseQuery, getUSFMReferences, type OSISReference } from '$lib/shared/format';
+import { getUSFMReferences, type OSISReference } from '$lib/shared/format';
+import { BibleProviderError, createBibleHttpClient } from './bibleHttp';
+import { getOpenBibleChapter, isOpenBibleTranslation } from './openBible';
 
 import YVTranslationsMap from '../shared/YVTranslations.json' with { type: 'json' };
 import APIBibleTranslationsMap from '../shared/APIBibleTranslations.json' with { type: 'json' };
+import type OpenBibleTranslations from '../shared/OpenBibleTranslations.json';
 
 export type BibleTranslation =
 	| keyof typeof YVTranslationsMap
-	| keyof typeof APIBibleTranslationsMap;
+	| keyof typeof APIBibleTranslationsMap
+	| keyof typeof OpenBibleTranslations;
 
-export class BibleProviderError extends Error {}
+export { BibleProviderError } from './bibleHttp';
+
+type VerseResult = { verses: Verse[]; expiresAt: number; fallbackTranslation?: BibleTranslation };
+
+const readYouVersion = createBibleHttpClient((data: unknown) => {
+	if (
+		!data ||
+		typeof data !== 'object' ||
+		!('content' in data) ||
+		typeof data.content !== 'string' ||
+		!('id' in data) ||
+		typeof data.id !== 'string'
+	) {
+		throw new Error('Invalid passage');
+	}
+	return { id: data.id, content: data.content };
+});
+
+const readApiBible = createBibleHttpClient((payload: unknown) => {
+	if (
+		!payload ||
+		typeof payload !== 'object' ||
+		!('data' in payload) ||
+		!payload.data ||
+		typeof payload.data !== 'object' ||
+		!('content' in payload.data) ||
+		!Array.isArray(payload.data.content)
+	) {
+		throw new Error('Invalid passage');
+	}
+	return payload.data.content;
+}, true);
 
 export function isBibleTranslation(value: string | null): value is BibleTranslation {
 	return (
 		value !== null &&
-		(Object.hasOwn(YVTranslationsMap, value) || Object.hasOwn(APIBibleTranslationsMap, value))
+		(Object.hasOwn(YVTranslationsMap, value) ||
+			Object.hasOwn(APIBibleTranslationsMap, value) ||
+			isOpenBibleTranslation(value))
 	);
 }
 
@@ -28,78 +64,97 @@ export type Verse = {
 /**
  * Fetches verses for a biblical reference.
  *
- * @param {string} query - A user-provided biblical reference (e.g. "John 3:16", "Psalm 23").
+ * @param {OSISReference} osis - The parsed biblical reference.
  * @param {BibleTranslation} translation - A key from `YVTranslationsMap` or `APIBibleTranslationsMap` specifying the
  *   target translation to query.
- * @returns {Promise<Verse[]>} Resolves to an array of `Verse` objects: `{ id: number, text: string }`.
- *   Verse numbers in the returned array are 1-based and correspond to their position in the chapter.
+ * @returns The verse data and its HTTP cache expiry.
  * @throws {Error} May throw if the underlying YouVersion API calls fail (network, auth, or API errors).
  *
- * @example
- * const verses = await getVerses("Genesis 1:1", "NIV");
- * // => [{ verse: 1, text: 'In the beginning...' }, ...]
  */
-export async function getVerses(query: string, translation: BibleTranslation) {
-	const osis = parseQuery(query);
+export async function getVerses(
+	osis: OSISReference,
+	translation: BibleTranslation,
+	preview = false
+): Promise<VerseResult> {
+	if (isOpenBibleTranslation(translation) || translation === 'NIV') {
+		const result =
+			translation === 'NIV'
+				? await queryAPIBible(osis, translation)
+				: await getOpenBibleChapter(osis, translation);
+		return selectVerses(result, osis, preview);
+	}
 
-	if (!osis) return [];
+	let apiBibleTranslation = translation;
+	if (Object.hasOwn(YVTranslationsMap, translation)) {
+		try {
+			return await queryYVP(osis, translation, preview);
+		} catch (error) {
+			if (!(error instanceof BibleProviderError)) throw error;
+			if (!Object.hasOwn(APIBibleTranslationsMap, translation)) {
+				if (error.upstreamStatus !== 429) throw error;
+				apiBibleTranslation = 'NKJV';
+			}
+		}
+	}
 
-	return Object.hasOwn(YVTranslationsMap, translation)
-		? queryYVP(osis, translation)
-		: queryAPIBible(osis, translation);
+	const result = selectVerses(await queryAPIBible(osis, apiBibleTranslation), osis, preview);
+	// A temporary substitute must not be cached as the original translation.
+	return apiBibleTranslation === translation
+		? result
+		: { ...result, expiresAt: 0, fallbackTranslation: apiBibleTranslation };
 }
 
-/**
- * Queries the YouVersion Platform API to fetch verses for a biblical reference.
- *
- * @param {OSISReference} osis - An OSIS-formatted biblical reference containing book, chapter, verse count, and selected verse
- * @param {BibleTranslation} translation - A key from `YVTranslationsMap` specifying the YouVersion translation ID to query
- * @returns {Promise<Verse[]>} Resolves to an array of `Verse` objects containing verse numbers (1-based) and text content
- * @throws {Error} May throw if the YouVersion Platform API calls fail (network errors, authentication issues, or API errors)
- *
- * @example
- * const osis = { book: "JHN", chapter: 3, numVerses: 36, selectedVerse: 15 };
- * const verses = await queryYVP(osis, "NIV");
- * // => [{ id: 1, text: "..." }, { id: 2, text: "..." }, ...]
- */
-async function queryYVP(osis: OSISReference, translation: BibleTranslation) {
-	const apiClient = new ApiClient({ appKey: YVP_APP_KEY });
-	const bibleClient = new BibleClient(apiClient);
+function selectVerses(result: VerseResult, osis: OSISReference, preview: boolean): VerseResult {
+	return preview
+		? { ...result, verses: result.verses.filter(({ id }) => id === osis.selectedVerse) }
+		: result;
+}
+
+async function queryYVP(
+	osis: OSISReference,
+	translation: BibleTranslation,
+	preview: boolean
+): Promise<VerseResult> {
 	const bibleId = YVTranslationsMap[translation as keyof typeof YVTranslationsMap];
-
-	type YVPVerseResponse = {
-		id: string;
-		content: string;
-	};
-
-	// prepare API requests
-	const verseRequests: Promise<YVPVerseResponse>[] = [];
-	const verseReferences = getUSFMReferences(osis);
-	verseReferences.forEach((usfmReference) => {
-		verseRequests.push(bibleClient.getPassage(bibleId, usfmReference, 'text'));
-	});
-
-	// use parallel processing to optimize for speed.
-	//
-	// Promise.allSettled is used instead of Promise.all because if one of the requests using the
-	// latter fails (typically because the verse is not available in the selected translation),
-	// an error response is returned. the former allows us to verify the result of each request
+	const chapter = getUSFMReferences(osis);
+	const references = preview ? [chapter[osis.selectedVerse - 1]] : chapter;
 	const verses: Verse[] = [];
 	const failures: Record<string, number> = {};
-	for (const response of await Promise.allSettled(verseRequests)) {
-		if (response.status === 'fulfilled') {
-			const { id, content } = response.value ?? {};
-			const verseId = typeof id === 'string' ? Number(id.split('.')[2]) : NaN;
-			if (Number.isInteger(verseId) && typeof content === 'string' && content.trim()) {
-				verses.push({ id: verseId, text: content });
-			}
-			continue;
-		}
+	let expiresAt = Infinity;
+	let rateLimit: BibleProviderError | undefined;
 
-		// The SDK attaches the HTTP status to its errors. Transport failures have no status.
-		const status = response.reason?.status;
-		const key = typeof status === 'number' ? String(status) : 'no-status';
-		failures[key] = (failures[key] ?? 0) + 1;
+	// Fetch in batches so a 429 stops a cold chapter before it queues the rest of its verses.
+	for (let offset = 0; offset < references.length; offset += 6) {
+		const batch = references.slice(offset, offset + 6);
+		const responses = await Promise.allSettled(
+			batch.map((reference) =>
+				readYouVersion(
+					`https://api.youversion.com/v1/bibles/${bibleId}/passages/${reference}?format=text`,
+					{ 'X-YVP-App-Key': YVP_APP_KEY, Accept: 'application/json' }
+				)
+			)
+		);
+
+		for (const response of responses) {
+			if (response.status === 'fulfilled') {
+				const { data, expiresAt: verseExpiry } = response.value;
+				const id = Number.parseInt(data.id.split('.')[2], 10);
+				if (Number.isInteger(id) && data.content.trim()) {
+					verses.push({ id, text: data.content });
+					expiresAt = Math.min(expiresAt, verseExpiry);
+				} else {
+					expiresAt = 0;
+				}
+			} else {
+				const error = response.reason;
+				const status = error instanceof BibleProviderError ? error.upstreamStatus : null;
+				const key = status === null ? 'no-status' : String(status);
+				failures[key] = (failures[key] ?? 0) + 1;
+				expiresAt = 0;
+				if (status === 429) rateLimit = error;
+			}
+		}
+		if (rateLimit) break;
 	}
 
 	if (Object.keys(failures).length || !verses.length) {
@@ -108,18 +163,16 @@ async function queryYVP(osis: OSISReference, translation: BibleTranslation) {
 			book: osis.book,
 			chapter: osis.chapter,
 			failedByStatus: failures,
+			retryAfter: rateLimit?.retryAfter,
 			usableVerses: verses.length
 		});
 	}
 
-	if (verses.length === 0) {
-		if (Object.hasOwn(APIBibleTranslationsMap, translation)) {
-			return queryAPIBible(osis, translation);
-		}
+	if (rateLimit) throw rateLimit;
+	if (!verses.length && !(preview && failures['404'])) {
 		throw new BibleProviderError('No usable verses from YouVersion');
 	}
-
-	return verses;
+	return { verses, expiresAt: verses.length ? expiresAt : 0 };
 }
 
 /**
@@ -149,38 +202,39 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 	const requestUrl = `https://rest.api.bible/v1/bibles/${bibleId}/passages/${verseRange}?${queryParams}`;
 
 	const verseTextMap = Object.fromEntries(verseReferences.map((key) => [key, '']));
+	let expiresAt: number;
 	let upstreamStatus: number | null = null;
 	try {
-		const response = await fetch(requestUrl, {
-			headers: {
-				'api-key': API_BIBLE_APP_KEY,
-				accept: 'application/json'
-			},
-			signal: AbortSignal.timeout(5_000)
+		const result = await readApiBible(requestUrl, {
+			'api-key': API_BIBLE_APP_KEY,
+			Accept: 'application/json'
 		});
-		upstreamStatus = response.status;
-		if (!response.ok) throw new Error('Unsuccessful upstream response');
-		const payload = await response.json();
-		if (!Array.isArray(payload?.data?.content)) throw new Error('Invalid upstream response');
-		for (const verseObject of payload.data.content) {
+		upstreamStatus = 200;
+		expiresAt = result.expiresAt;
+		for (const verseObject of result.data) {
 			processVerseObject(verseObject, verseTextMap);
 		}
-	} catch {
+	} catch (error) {
+		const providerError =
+			error instanceof BibleProviderError
+				? error
+				: new BibleProviderError('Invalid API.Bible passage', upstreamStatus);
 		console.warn('API.Bible passage lookup failed', {
 			translation,
 			book: osis.book,
 			chapter: osis.chapter,
-			upstreamStatus
+			upstreamStatus: providerError.upstreamStatus,
+			retryAfter: providerError.retryAfter
 		});
-		throw new BibleProviderError('Could not load verses from API.Bible');
+		throw providerError;
 	}
 
 	const verses: Verse[] = Array.from({ length: verseReferences.length }, (_, i) => ({
 		id: parseInt(verseReferences[i].split('.')[2]),
-		text: verseTextMap[verseReferences[i]]
+		text: verseTextMap[verseReferences[i]].trim()
 	})).filter((v) => v.text);
 
-	return verses;
+	return { verses, expiresAt: verses.length ? expiresAt : 0 };
 }
 
 type VerseInfo = {

@@ -1,14 +1,16 @@
 import { fileURLToPath } from 'node:url';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, mergeConfig } from 'vite';
 import appConfig from '../../vite.config';
 import { installApiBibleFixture } from './api-bible';
 import { createGatewayFixture } from './gateway';
+import { installYouVersionFixture } from './youversion';
+import { installOpenBibleFixture } from './open-bible';
 
 export default defineConfig(
 	mergeConfig(appConfig, {
 		resolve: {
 			alias: {
-				'@youversion/platform-core': fileURLToPath(new URL('./youversion.ts', import.meta.url)),
 				biblesdk: fileURLToPath(new URL('./biblesdk.ts', import.meta.url))
 			}
 		},
@@ -27,8 +29,19 @@ export default defineConfig(
 					}
 				},
 				configureServer(server) {
-					const restoreFetch = installApiBibleFixture();
-					server.httpServer?.once('close', restoreFetch);
+					const youVersion = installYouVersionFixture();
+					const restoreApiBible = installApiBibleFixture(youVersion.getMode);
+					const restoreOpenBible = installOpenBibleFixture(youVersion.getMode);
+					server.middlewares.use(
+						(request: IncomingMessage, _response: ServerResponse, next: () => void) => {
+							youVersion.withRequest(request.headers.cookie, next);
+						}
+					);
+					server.httpServer?.once('close', () => {
+						restoreOpenBible();
+						restoreApiBible();
+						youVersion.restore();
+					});
 					const gateway = createGatewayFixture();
 					server.middlewares.use((request, response, next) => {
 						if (request.url?.startsWith('/__test/gateway/')) {

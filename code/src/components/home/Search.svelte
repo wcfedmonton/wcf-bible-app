@@ -3,8 +3,9 @@
 	import { fetchChapterVerses } from '$lib/bible/chapterServices';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 	import { parseQuery } from '$lib/shared/format';
+	import type { BibleTranslation } from '$lib/server/bible';
 
-	type Result = { reference: string; text: string };
+	type Result = { reference: string; text: string; fallbackTranslation?: BibleTranslation };
 	const pageSize = 5;
 
 	let {
@@ -67,23 +68,29 @@
 			const references = loadMore
 				? remaining
 				: [...new Set(await generateAutoSuggestions(term, signal))];
-			const chapters = new Map<string, ReturnType<typeof fetchChapterVerses>>();
 			const previews = await Promise.all(
 				references.slice(0, pageSize).map(async (reference) => {
 					const osis = parseQuery(reference);
 					if (!osis) return;
-					const chapterKey = `${osis.book}.${osis.chapter}`;
-					let chapter = chapters.get(chapterKey);
-					if (!chapter) {
-						chapter = fetchChapterVerses(osis, currentTranslation, fetch, signal);
-						chapters.set(chapterKey, chapter);
+					const { verses, fallbackTranslation } = await fetchChapterVerses(
+						osis,
+						currentTranslation,
+						fetch,
+						signal,
+						osis.selectedVerse
+					);
+					const verse = verses.find(({ id }) => id === osis.selectedVerse);
+					if (verse?.text) return { reference, text: verse.text, fallbackTranslation };
+					if (!osis.verseProvided) {
+						const chapter = await fetchChapterVerses(osis, currentTranslation, fetch, signal);
+						const first = chapter.verses[0];
+						if (first?.text)
+							return {
+								reference,
+								text: first.text,
+								fallbackTranslation: chapter.fallbackTranslation
+							};
 					}
-
-					const { verses } = await chapter;
-					const verse = osis.verseProvided
-						? verses.find(({ id }) => id === osis.selectedVerse)
-						: verses[0];
-					if (verse?.text) return { reference, text: verse.text };
 				})
 			);
 
@@ -253,7 +260,9 @@
 								<button
 									id="verse-search-result-{index}"
 									type="button"
-									aria-label={result.reference}
+									aria-label={result.fallbackTranslation
+										? `${result.reference} (${result.fallbackTranslation})`
+										: result.reference}
 									aria-describedby="verse-search-text-{index}"
 									disabled={opening}
 									onclick={() => selectResult(result.reference)}
@@ -263,9 +272,14 @@
 									]}
 								>
 									<span class="min-w-0">
-										<span class="block text-sm font-semibold text-[#f1807e]"
-											>{result.reference}</span
-										>
+										<span class="block text-sm font-semibold text-[#f1807e]">
+											{result.reference}
+											{#if result.fallbackTranslation}
+												<span class="ml-2 font-normal text-extra_light_grey"
+													>{result.fallbackTranslation}</span
+												>
+											{/if}
+										</span>
 										<span
 											id="verse-search-text-{index}"
 											class="mt-1 block font-serif text-base leading-relaxed wrap-break-word"

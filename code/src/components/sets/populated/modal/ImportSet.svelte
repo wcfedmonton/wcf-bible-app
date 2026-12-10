@@ -24,7 +24,7 @@
 	function validateJSON(json: object) {
 		const Verse = z.object({
 			orderId: z.number(),
-			translation: z.enum(getTranslations() as [string, ...string[]]),
+			translation: z.enum(['NIrV', ...getTranslations()]),
 			verseReference: z.string()
 		});
 
@@ -57,9 +57,9 @@
 	 */
 	async function getVerses(verses: UploadedVerse[], verseSetId: string) {
 		const versePromises = verses.map(async (verse) => {
-			const result = await fetchVerse(verse.verseReference, verse.translation.toUpperCase());
+			const result = await fetchVerse(verse.verseReference, verse.translation);
 
-			if (!result) {
+			if (!result || result.translation.toUpperCase() !== verse.translation.toUpperCase()) {
 				uploadError =
 					'This file contains one or more verse references that could not be found. They may be invalid or unavailable in the selected translation.';
 
