@@ -32,17 +32,15 @@
 			form.append('email', values['Email Address']);
 			form.append('password', values.password);
 
-			const res = await fetch(`api/auth/register`, { method: 'POST', body: form });
-			const data = await res.json();
-
-			if (!res.ok) {
-				// this is the case where the email entered is already attached to another user
-				errorMessage = data.error;
-			} else {
-				await goto('/');
+			try {
+				const res = await fetch('/api/auth/register', { method: 'POST', body: form });
+				if (res.ok) await goto('/');
+				else errorMessage = (await res.json()).error ?? 'Registration failed. Try again.';
+			} catch {
+				errorMessage = 'Registration failed. Try again.';
+			} finally {
+				formState.loading = false;
 			}
-
-			formState.loading = false;
 		}
 	});
 </script>

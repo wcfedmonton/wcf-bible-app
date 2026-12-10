@@ -23,7 +23,7 @@
 
 	{#if error}
 		<div class="py-2">
-			<p class="absolute text-[0.8rem] text-error_red">{error}</p>
+			<p role="alert" class="absolute text-[0.8rem] text-error_red">{error}</p>
 		</div>
 	{/if}
 </div>

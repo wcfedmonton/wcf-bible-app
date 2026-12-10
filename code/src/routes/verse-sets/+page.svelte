@@ -9,6 +9,7 @@
 	import { setContext } from 'svelte';
 	import { Verse } from '$lib/Verse.js';
 	import { VerseSet } from '$lib/VerseSet.js';
+	import type { SetMutationState } from '$lib/setMutations';
 
 	const { data } = $props();
 	// svelte-ignore state_referenced_locally
@@ -25,6 +26,8 @@
 
 	const verseSets = $state({ value: sets });
 	setContext('verseSets', verseSets);
+	const setWrite = $state<SetMutationState>({ pending: false, error: '' });
+	setContext('setWrite', setWrite);
 
 	const selectedVerseSetId = $state({
 		value: verseSets.value.length > 0 ? verseSets.value[0]?.id : ''
@@ -55,6 +58,12 @@
 </script>
 
 <div class="relative">
+	{#if setWrite.error}<p
+			role="alert"
+			class="fixed top-3 right-3 z-60 rounded bg-zinc-800 px-4 py-2"
+		>
+			{setWrite.error}
+		</p>{/if}
 	<div class="absolute flex items-center min-h-dvh min-w-[100%]">
 		<GeneralSidebar />
 		<SetsSidebar bind:showImportModal />

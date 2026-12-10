@@ -83,6 +83,12 @@ export function createGatewayFixture() {
 			return send(403, { message: 'Fixture access denied' });
 		}
 
+		if (resource === 'sets' && !child && request.method === 'DELETE') {
+			fixture.sets = fixture.sets.filter((entry) => entry.id !== id);
+			send(200, {});
+			return;
+		}
+
 		if (resource === 'sets' && child === 'verses') {
 			const { item } = JSON.parse(raw) as { item: Verse };
 

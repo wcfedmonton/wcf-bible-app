@@ -45,7 +45,9 @@
 				</svg>
 
 				<div class="flex flex-col justify-center items-center">
-					<p class="pt-4 font-serif text-[0.9rem] text-[#b0b5b1] font-normal">No verses found</p>
+					<p role="status" class="pt-4 font-serif text-[0.9rem] text-[#b0b5b1] font-normal">
+						No results found.
+					</p>
 					<p class="w-100 pt-2 text-center text-light_grey text-[0.77rem]">
 						No search results for <span class="text-[#b0b5b1]">"{modifiedQuery}"</span> in {selectedTranslation}
 					</p>

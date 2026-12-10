@@ -17,10 +17,6 @@ const fileBuffer = (content: string) => ({
 	buffer: Buffer.from(content)
 });
 
-function knownRegression() {
-	test.fail(process.env.FILE_STRICT !== '1', 'Known import regression from TEST_PLAN.md');
-}
-
 async function openImport(page: Page) {
 	await page.getByRole('button', { name: 'Import Set', exact: true }).click();
 	return {
@@ -99,7 +95,6 @@ test('preserves the edition code NIrV when resolving imported verses (FILE-02)',
 	);
 
 	const request = await lookup;
-	knownRegression();
 	expect.soft(new URL(request.url()).searchParams.get('translation')).toBe('NIrV');
 	await expect.soft(submit).toBeEnabled();
 });
@@ -116,8 +111,6 @@ test('shows a file error when a verse lookup rejects and allows retry (FILE-03)'
 	await file.setInputFiles(fileBuffer(JSON.stringify(imported)));
 	await firstFailure;
 	expect(await readSets()).toEqual([seed]);
-
-	knownRegression();
 	await expect.soft(page.getByText('File could not be read', { exact: true })).toBeVisible();
 	await expect(submit).toBeDisabled();
 	await file.setInputFiles([]);
@@ -141,8 +134,6 @@ test('a partial import does not present a complete save (FILE-03)', async ({ pag
 	});
 	await submit.click();
 	await expect.poll(() => writes.length).toBe(2);
-
-	knownRegression();
 	expect
 		.soft(
 			writes.some((status) => status >= 400),
@@ -152,4 +143,27 @@ test('a partial import does not present a complete save (FILE-03)', async ({ pag
 	await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 	const persisted = (await readSets()).filter((set) => set.name === importedName);
 	expect(persisted).toEqual([]);
+});
+
+test('saves every verse in a valid import before closing the preview (FILE-01)', async ({
+	page
+}) => {
+	const { readSets } = await openEditor(page);
+	const legacy = {
+		...imported,
+		verses: [{ ...imported.verses[0], orderId: 0 }, imported.verses[1]]
+	};
+	const { file, submit } = await openImport(page);
+	await file.setInputFiles(fileBuffer(JSON.stringify(legacy)));
+	await expect(submit).toBeEnabled();
+	await submit.click();
+	await expect(submit).toBeHidden();
+	const [saved] = (await readSets()).filter((set) => set.name === importedName);
+	expect(
+		saved.verses.map(({ orderId, verseReference, translation }) => ({
+			orderId,
+			verseReference,
+			translation
+		}))
+	).toEqual(legacy.verses);
 });

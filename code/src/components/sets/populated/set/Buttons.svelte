@@ -2,9 +2,11 @@
 	import { getContext } from 'svelte';
 	import { Verse } from '$lib/Verse';
 	import { VerseSet } from '$lib/VerseSet';
-	import { type ContextValue, getDate } from '$lib/utils';
+	import type { ContextValue } from '$lib/utils';
+	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	const setWrite = getContext<SetMutationState>('setWrite');
 
-	let { verses = $bindable(), verse }: { verses: Verse[]; verse: Verse } = $props();
+	let { verses, verse }: { verses: Verse[]; verse: Verse } = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
@@ -43,96 +45,61 @@
 
 	let index = $derived(verses.indexOf(verse));
 
-	/** Reassigns the 'verseSets' context variable to trigger a re-render. */
-	async function updateUIVerseOrder() {
-		// sort the bindable prop first — this drives the UI update
-		verses.sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
-
-		// then sync verseSets context to stay consistent
-		const i = verseSets.value.findIndex((set) => set.id === selectedVerseSetId.value);
-		const current = verseSets.value[i];
-		verseSets.value[i] = new VerseSet(
-			current.id,
-			current.name,
-			getDate(),
-			[...verses] // use already-sorted verses
+	async function moveVerse(offset: number) {
+		const neighbor = verses[index + offset];
+		if (!neighbor) return;
+		await runSetMutation(
+			setWrite,
+			'Could not reorder the verses. Reload to check the saved order.',
+			async () => {
+				const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
+				if (!set) return;
+				const moved = new Verse({ ...verse, orderId: neighbor.orderId });
+				const swapped = new Verse({ ...neighbor, orderId: verse.orderId });
+				const updated = set.verses
+					.map((entry) =>
+						entry.orderId === verse.orderId
+							? moved
+							: entry.orderId === neighbor.orderId
+								? swapped
+								: entry
+					)
+					.sort((a, b) => a.orderId - b.orderId);
+				const replacement = new VerseSet(set.id, set.name, set.lastEdited, updated);
+				try {
+					await moved.saveVerse();
+					await swapped.saveVerse();
+					await replacement.saveVerseSet();
+				} catch (error) {
+					// The gateway keys verses by position. Restore both original positions after a failed write.
+					await Promise.allSettled([verse.saveVerse(), neighbor.saveVerse()]);
+					throw error;
+				}
+				verseSets.value = verseSets.value.map((entry) =>
+					entry.id === set.id ? replacement : entry
+				);
+			}
 		);
-
-		await verseSets.value[i].saveVerseSet();
 	}
 
-	/**
-	 * Moves the current verse one position up in the list.
-	 *
-	 * If the verse is not already at the top, this function swaps
-	 * its `orderId` with the verse above it and then re-sorts the `verses`
-	 * array so the display order matches the updated order IDs.
-	 *
-	 * @function moveVerseUp
-	 * @returns {void}
-	 */
-	async function moveVerseUp() {
-		if (index > 0) {
-			const currentVerse = verses[index];
-			const nextVerse = verses[index - 1];
-
-			// update UI immediately
-			verses.sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
-
-			await currentVerse.saveVerse(nextVerse.orderId);
-			await nextVerse.saveVerse(currentVerse.orderId + 1);
-
-			await updateUIVerseOrder();
-		}
-	}
-
-	/**
-	 * Moves the current verse one position down in the list.
-	 *
-	 * If the verse is not already at the bottom, this function
-	 * swaps its `orderId` with the verse below it and re-sorts
-	 * the `verses` array to reflect the new ordering.
-	 *
-	 * @function moveVerseDown
-	 * @returns {void}
-	 */
-	async function moveVerseDown() {
-		if (index < verses.length - 1) {
-			const currentVerse = verses[index];
-			const nextVerse = verses[index + 1];
-
-			// update UI immediately
-			verses.sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
-
-			await currentVerse.saveVerse(nextVerse.orderId);
-			await nextVerse.saveVerse(currentVerse.orderId - 1);
-
-			await updateUIVerseOrder();
-		}
-	}
-
-	/**
-	 * Removes the current verse from the verses list.
-	 *
-	 * @function deleteVerse
-	 * @returns {void}
-	 */
 	async function deleteVerse() {
-		await verse.deleteFromSet();
-
-		const i = verseSets.value.findIndex((set) => set.id === selectedVerseSetId.value);
-		const currentSet = verseSets.value[i];
-		verseSets.value[i] = new VerseSet(
-			currentSet.id,
-			currentSet.name,
-			currentSet.lastEdited,
-			currentSet.verses.filter((v) => v.orderId != verse.orderId)
-		);
+		await runSetMutation(setWrite, 'Could not delete the verse. Try again.', async () => {
+			const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
+			if (!set) return;
+			await verse.deleteFromSet();
+			const replacement = new VerseSet(
+				set.id,
+				set.name,
+				set.lastEdited,
+				set.verses.filter((entry) => entry.orderId !== verse.orderId)
+			);
+			verseSets.value = verseSets.value.map((entry) => (entry.id === set.id ? replacement : entry));
+		});
 	}
 
 	const eventHandlers = $derived([
-		{ action: moveVerseUp, disabledCondition: index === 0 },
-		{ action: moveVerseDown, disabledCondition: index === verses.length - 1 },
+		{ action: () => moveVerse(-1), disabledCondition: index === 0 },
+		{ action: () => moveVerse(1), disabledCondition: index === verses.length - 1 },
 		{ action: deleteVerse, disabledCondition: false }
 	]);
 </script>
@@ -141,6 +108,7 @@
 	{#each [upArrow, downArrow, trashCan] as icon, index (index)}
 		<button
 			aria-label="verse set action"
+			disabled={setWrite.pending || eventHandlers[index].disabledCondition}
 			onclick={eventHandlers[index].action}
 			class="group cursor-pointer flex flex-row justify-center items-center w-7 h-5 border rounded-sm border-border_accent {eventHandlers[
 				index

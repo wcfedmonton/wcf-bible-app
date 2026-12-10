@@ -1,17 +1,18 @@
 import type { VerseSet } from '$lib/utils.js';
 import { fetchChapter } from '$lib/bible/chapterServices';
 import type { BibleTranslation } from '$lib/server/bible.js';
+import { parseQuery } from '$lib/shared/format';
 
 export async function load({ fetch, cookies }) {
-	const data = (await fetchChapter({
-		input: 'John 1:1',
-		verseLimit: 1,
-		verseReference: '',
+	const input = 'John 1:1';
+	const translation: BibleTranslation = 'NIV';
+	const data = (await fetchChapter({ input, translation, fetch }).catch(() => undefined)) ?? {
+		osis: parseQuery(input)!,
 		verseData: [],
-		selectedVerseIndex: 0,
-		translation: 'NIV',
-		fetch
-	}))!;
+		verseLimit: 0,
+		verseReference: input,
+		selectedVerseIndex: 0
+	};
 
 	if (cookies.get('idToken')) {
 		const { name, sub: userId } = cookies.get('idToken')
@@ -25,12 +26,12 @@ export async function load({ fetch, cookies }) {
 			name,
 			sets,
 			authenticated: true,
-			initialVerse: { ...data, translation: 'NIV' as BibleTranslation }
+			initialVerse: { ...data, translation }
 		};
 	} else {
 		return {
 			authenticated: false,
-			initialVerse: { ...data, translation: 'NIV' as BibleTranslation }
+			initialVerse: { ...data, translation }
 		};
 	}
 }

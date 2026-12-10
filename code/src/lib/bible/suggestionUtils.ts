@@ -4,21 +4,41 @@ import { bcv_parser } from 'bible-passage-reference-parser/esm/bcv_parser.js';
 import bookMap from '$lib/shared/OSIS.json';
 import { parseQuery } from '$lib/shared/format';
 
+export class VerseSearchUnavailableError extends Error {}
+
 /** Generates auto-suggestions for Bible verse references based on user input.*/
-export async function generateAutoSuggestions(userInput: string): Promise<string[]> {
+export async function generateAutoSuggestions(
+	userInput: string,
+	signal?: AbortSignal,
+	translation?: string
+): Promise<string[]> {
 	const bcv = new bcv_parser(lang);
 	const {
+		entities,
 		passage: { books: parsed }
 	} = bcv.parse(userInput);
 
-	if (!parsed[0]) {
-		// if there is no bible chapter/verse reference in the user input, we perform a phrase search instead
+	// A book abbreviation in a quote (such as "so") is not a chapter reference.
+	const bookOnly = parsed[0]?.value.toLowerCase() === userInput.trim().toLowerCase();
+	const hasChapter = entities.some(
+		(entity: { passages: { start: { c?: number } }[] }) => entity.passages[0]?.start.c !== undefined
+	);
+	if (!bookOnly && !hasChapter) {
 		const params = new URLSearchParams({ query: userInput });
-		const res = await fetch(`api/references?${params.toString()}`);
-		const { suggestions } = await res.json();
-
-		// results must be filtered since sometimes the Bible SDK returns invalid references
-		return suggestions?.filter((suggestion: string) => parseQuery(suggestion) !== null);
+		if (translation) params.set('translation', translation);
+		const searchSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]);
+		try {
+			const res = await fetch(`/api/references?${params.toString()}`, { signal: searchSignal });
+			const { suggestions } = await res.json();
+			if (!res.ok || !Array.isArray(suggestions)) throw new Error('Invalid search response');
+			return suggestions.filter(
+				(suggestion: unknown): suggestion is string =>
+					typeof suggestion === 'string' && parseQuery(suggestion) !== null
+			);
+		} catch {
+			signal?.throwIfAborted();
+			throw new VerseSearchUnavailableError('Verse search is temporarily unavailable. Try again.');
+		}
 	}
 
 	let autoSuggestions: string[] = []; // clear the previous suggestions
