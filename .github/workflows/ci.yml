@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npx prettier --write .   # Run Prettier to auto-format files
       - run: npm run lint             # Then run lint
+      - run: npm run test:unit
 
   browser-tests:
     runs-on: ubuntu-latest
