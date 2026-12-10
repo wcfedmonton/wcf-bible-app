@@ -19,6 +19,8 @@
 		}
 	}}
 	onkeydown={(event) => {
+		if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
+
 		if (event.key === 'ArrowRight' && dataState.selectedVerseIndex < dataState.verseLimit - 1) {
 			dataState.selectedVerseIndex += 1;
 			dataState.verseReference = navigatingSet.value

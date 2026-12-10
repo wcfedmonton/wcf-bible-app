@@ -67,7 +67,7 @@
 	<div class="relative flex-1 h-dvh flex flex-col justify-center items-center">
 		<div class="absolute top-0 left-0 flex flex-row justify-between w-full">
 			<SidebarButton bind:showSidebar />
-			<Search {fetchChapterData} />
+			<Search {fetchChapterData} translation={dataState.translation} />
 		</div>
 
 		<div class="w-full">

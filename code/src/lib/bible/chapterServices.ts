@@ -21,6 +21,24 @@ export type FetchChapterResult = {
 	selectedVerseIndex: number;
 };
 
+export async function fetchChapterVerses(
+	osis: OSISReference,
+	translation: string,
+	fetchFn = fetch,
+	signal?: AbortSignal
+): Promise<{ verses: Verse[]; numVerses: number }> {
+	const params = new URLSearchParams({
+		query: `${osis.book}.${osis.chapter}`,
+		translation
+	});
+	const response = await fetchFn(`api/verses?${params}`, { signal });
+	if (!response.ok) throw new Error('Could not load chapter');
+
+	const { verses, numVerses } = await response.json();
+	if (!Array.isArray(verses)) throw new Error('Invalid chapter response');
+	return { verses, numVerses };
+}
+
 /**
  * Fetches and initializes chapter verse data for a parsed Bible reference and selected translation.
  *

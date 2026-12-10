@@ -5,7 +5,10 @@ import bookMap from '$lib/shared/OSIS.json';
 import { parseQuery } from '$lib/shared/format';
 
 /** Generates auto-suggestions for Bible verse references based on user input.*/
-export async function generateAutoSuggestions(userInput: string): Promise<string[]> {
+export async function generateAutoSuggestions(
+	userInput: string,
+	signal?: AbortSignal
+): Promise<string[]> {
 	const bcv = new bcv_parser(lang);
 	const {
 		passage: { books: parsed }
@@ -14,8 +17,10 @@ export async function generateAutoSuggestions(userInput: string): Promise<string
 	if (!parsed[0]) {
 		// if there is no bible chapter/verse reference in the user input, we perform a phrase search instead
 		const params = new URLSearchParams({ query: userInput });
-		const res = await fetch(`api/references?${params.toString()}`);
+		const res = await fetch(`api/references?${params.toString()}`, { signal });
+		if (signal && !res.ok) throw new Error('Could not search for references');
 		const { suggestions } = await res.json();
+		if (signal && !Array.isArray(suggestions)) throw new Error('Invalid search response');
 
 		// results must be filtered since sometimes the Bible SDK returns invalid references
 		return suggestions?.filter((suggestion: string) => parseQuery(suggestion) !== null);

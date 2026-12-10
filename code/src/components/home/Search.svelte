@@ -1,170 +1,292 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
-	import type { ContextValue } from '$lib/utils';
+	import { onDestroy } from 'svelte';
+	import { fetchChapterVerses } from '$lib/bible/chapterServices';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
+	import { parseQuery } from '$lib/shared/format';
 
-	let userInput = $state('');
+	type Result = { reference: string; text: string };
+	const pageSize = 5;
+
+	let {
+		fetchChapterData,
+		translation
+	}: {
+		fetchChapterData: (reference: string) => Promise<void>;
+		translation: string;
+	} = $props();
+
+	let dialog: HTMLDialogElement;
+	let input: HTMLInputElement;
+	let trigger: HTMLButtonElement;
+	let query = $state('');
+	let results = $state<Result[]>([]);
+	let remaining = $state<string[]>([]);
 	let selectedIndex = $state(-1);
-	let { fetchChapterData } = $props();
-	let showSuggestions = $state(false);
-	let autoSuggestions: string[] = $state([]);
-
 	let loading = $state(false);
-	const navigatingSet = getContext<ContextValue<boolean>>('navigatingSet');
+	let opening = $state(false);
+	let error = $state('');
+	let timer: ReturnType<typeof setTimeout>;
+	let request: AbortController | undefined;
 
-	/**
-	 * Handles selection of an auto-suggestion.
-	 *
-	 * @param {string} suggestion - The selected suggestion value.
-	 */
-	async function selectSuggestion(suggestion: string) {
-		navigatingSet.value = false;
-
-		autoSuggestions = []; // clear the suggestions
-		selectedIndex = -1;
-		showSuggestions = false;
-
-		loading = true;
-
-		await fetchChapterData(suggestion);
-
-		userInput = '';
+	function cancelSearch() {
+		clearTimeout(timer);
+		request?.abort();
 		loading = false;
 	}
 
-	/**
-	 * Handles keyboard navigation for the auto-suggestion dropdown.
-	 *
-	 * @param {KeyboardEvent} event - The keyboard event triggered on key press.
-	 */
-	async function handleKeyDown(event: KeyboardEvent) {
-		if (!showSuggestions || autoSuggestions.length === 0) return;
+	function resetSearch() {
+		cancelSearch();
+		query = '';
+		results = [];
+		remaining = [];
+		selectedIndex = -1;
+		error = '';
+	}
 
-		if (event.key === 'ArrowDown') {
+	function closeSearch() {
+		dialog.close();
+		trigger.focus();
+		resetSearch();
+	}
+
+	onDestroy(cancelSearch);
+
+	async function search(loadMore = false) {
+		cancelSearch();
+		const term = query.trim();
+		if (!term) return;
+
+		const controller = new AbortController();
+		request = controller;
+		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+		const currentTranslation = translation;
+		loading = true;
+		error = '';
+
+		try {
+			const references = loadMore
+				? remaining
+				: [...new Set(await generateAutoSuggestions(term, signal))];
+			const chapters = new Map<string, ReturnType<typeof fetchChapterVerses>>();
+			const previews = await Promise.all(
+				references.slice(0, pageSize).map(async (reference) => {
+					const osis = parseQuery(reference);
+					if (!osis) return;
+					const chapterKey = `${osis.book}.${osis.chapter}`;
+					let chapter = chapters.get(chapterKey);
+					if (!chapter) {
+						chapter = fetchChapterVerses(osis, currentTranslation, fetch, signal);
+						chapters.set(chapterKey, chapter);
+					}
+
+					const { verses } = await chapter;
+					const verse = osis.verseProvided
+						? verses.find(({ id }) => id === osis.selectedVerse)
+						: verses[0];
+					if (verse?.text) return { reference, text: verse.text };
+				})
+			);
+
+			if (controller.signal.aborted) return;
+			results = [...results, ...previews.filter((result) => result !== undefined)];
+			remaining = references.slice(pageSize);
+		} catch {
+			if (!controller.signal.aborted) error = 'Could not load verses. Try again.';
+		} finally {
+			if (!controller.signal.aborted) loading = false;
+		}
+	}
+
+	function queueSearch(value: string) {
+		query = value;
+		cancelSearch();
+		results = [];
+		remaining = [];
+		selectedIndex = -1;
+		error = '';
+		if (!query.trim()) return;
+
+		loading = true;
+		timer = setTimeout(() => void search(), 250);
+	}
+
+	async function selectResult(reference: string) {
+		if (opening) return;
+		cancelSearch();
+		opening = true;
+		error = '';
+		try {
+			await fetchChapterData(reference);
+			closeSearch();
+		} catch {
+			error = 'Could not open this verse. Try again.';
+		} finally {
+			opening = false;
+		}
+	}
+
+	function handleKeyDown(event: KeyboardEvent) {
+		if (event.isComposing || opening) return;
+		if (event.key === 'Escape') {
 			event.preventDefault();
-
-			selectedIndex = (selectedIndex + 1) % autoSuggestions.length;
-		} else if (event.key === 'ArrowUp') {
+			closeSearch();
+			return;
+		}
+		if (results.length === 0) return;
+		if (event.key === 'Enter') {
 			event.preventDefault();
-
-			selectedIndex = (selectedIndex - 1 + autoSuggestions.length) % autoSuggestions.length;
-		} else if (event.key === 'Enter') {
+			void selectResult(results[Math.max(selectedIndex, 0)].reference);
+		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
-
-			showSuggestions = false;
-			navigatingSet.value = false;
-
-			if (selectedIndex >= 0) {
-				selectSuggestion(autoSuggestions[selectedIndex]);
-			} else {
-				loading = true;
-
-				await fetchChapterData(userInput);
-
-				userInput = '';
-				loading = false;
-			}
+			const offset = event.key === 'ArrowDown' ? 1 : -1;
+			selectedIndex =
+				selectedIndex < 0 && offset === -1
+					? results.length - 1
+					: (selectedIndex + offset + results.length) % results.length;
+			document.getElementById(`verse-search-result-${selectedIndex}`)?.scrollIntoView({
+				block: 'nearest'
+			});
 		}
 	}
 </script>
 
-<svelte:window
-	onclick={(event) => {
-		if (!(event.target instanceof HTMLInputElement)) {
-			showSuggestions = false;
-		}
+{#snippet searchIcon()}
+	<svg
+		aria-hidden="true"
+		width="18"
+		height="18"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.75"
+		stroke-linecap="round"
+	>
+		<circle cx="11" cy="11" r="6.5" />
+		<path d="m16 16 4 4" />
+	</svg>
+{/snippet}
+
+<button
+	bind:this={trigger}
+	type="button"
+	aria-haspopup="dialog"
+	onclick={() => {
+		resetSearch();
+		trigger.focus();
+		dialog.showModal();
+		input.focus();
 	}}
-/>
+	class="mr-4 flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] px-3 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
+>
+	{@render searchIcon()}
+	<span class="truncate">Search by verse or phrase...</span>
+</button>
 
-<div class="flex flex-col justify-center items-center h-[4.2rem]">
-	<div class="relative w-[95%]">
-		<span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#606060]">
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				width="16"
-				height="16"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<rect x="2" y="4" width="20" height="16" rx="2" />
-				<path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
-			</svg>
-		</span>
-
-		<div class="flex flex-row">
-			<input
-				type="text"
-				bind:value={userInput}
-				onkeydown={handleKeyDown}
-				placeholder="Search by verse or phrase..."
-				class="w-[96%] pl-8 pr-6 py-2 bg-[#1a1a1a] text-[#cccccc] placeholder-[#606060] placeholder:text-[0.79rem] text-sm border border-border_accent outline-none focus:ring-0 focus:border-gray-700
-				{showSuggestions && autoSuggestions.length > 0
-					? 'rounded-tl-sm rounded-tr-sm rounded-b-none border-b-[#1a1a1a]'
-					: 'rounded-sm'}"
-				oninput={async () => {
-					autoSuggestions = await generateAutoSuggestions(userInput);
-					if (autoSuggestions.length > 0) {
-						showSuggestions = true;
-					}
-				}}
-			/>
-
-			{#if loading}
-				<!-- display spinner -->
-				<div
-					class="absolute top-1/2 -translate-y-1/2 right-[6%] flex items-center animate-spin text-light_grey"
+<dialog
+	bind:this={dialog}
+	aria-labelledby="verse-search-title"
+	oncancel={(event) => {
+		event.preventDefault();
+		if (!opening) closeSearch();
+	}}
+	class="fixed inset-x-0 top-0 mx-auto my-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-[#191919] text-[#eee8e8] backdrop:bg-black/75 sm:top-[7dvh] sm:h-[82dvh] sm:w-[min(44rem,calc(100%-2rem))] sm:rounded-lg sm:border sm:border-border_accent sm:shadow-2xl"
+>
+	<div class="flex h-full flex-col">
+		<header class="border-b border-border_accent px-5 pt-5 pb-4 sm:px-7">
+			<div class="mb-4 flex items-center justify-between gap-4">
+				<h2 id="verse-search-title" class="font-serif text-2xl">Search the Bible</h2>
+				<button
+					type="button"
+					aria-label="Close search"
+					disabled={opening}
+					onclick={closeSearch}
+					class="grid size-9 cursor-pointer place-items-center rounded text-xl text-light_grey hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50"
+					><span aria-hidden="true">×</span></button
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						width="18"
-						height="18"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1"
-						stroke-linecap="round"
-						stroke-linejoin="round"
+			</div>
+			<div
+				class="flex items-center gap-3 rounded border border-border_accent bg-[#232323] px-3 text-light_grey focus-within:border-[#e05250]"
+			>
+				{@render searchIcon()}
+				<input
+					bind:this={input}
+					value={query}
+					oninput={(event) => queueSearch(event.currentTarget.value)}
+					onkeydown={handleKeyDown}
+					disabled={opening}
+					type="search"
+					aria-label="Search by verse or phrase"
+					placeholder="Search by verse or phrase..."
+					autocomplete="off"
+					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none"
+				/>
+				<span class="text-xs" aria-label="Translation">{translation}</span>
+			</div>
+		</header>
+
+		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7">
+			{#if !query.trim()}
+				<p class="py-5 text-sm text-light_grey">
+					Try a reference like John 3:16 or a phrase like “be still”.
+				</p>
+			{:else}
+				{#if error}
+					<p role="alert" class="py-2 text-sm text-[#ffa4a2]">{error}</p>
+				{/if}
+				{#if results.length}
+					<ul class="divide-y divide-border_accent">
+						{#each results as result, index (result.reference)}
+							<li>
+								<button
+									id="verse-search-result-{index}"
+									type="button"
+									aria-label={result.reference}
+									aria-describedby="verse-search-text-{index}"
+									disabled={opening}
+									onclick={() => selectResult(result.reference)}
+									class={[
+										'flex w-full cursor-pointer items-start justify-between gap-4 rounded px-3 py-4 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset',
+										index === selectedIndex && 'bg-white/10'
+									]}
+								>
+									<span class="min-w-0">
+										<span class="block text-sm font-semibold text-[#f1807e]"
+											>{result.reference}</span
+										>
+										<span
+											id="verse-search-text-{index}"
+											class="mt-1 block font-serif text-base leading-relaxed wrap-break-word"
+											>{result.text}</span
+										>
+									</span>
+									<span aria-hidden="true" class="text-light_grey">→</span>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if loading || opening}
+					<p role="status" class="flex items-center gap-2 py-4 text-sm text-light_grey">
+						<span
+							aria-hidden="true"
+							class="size-4 animate-spin rounded-full border border-current border-r-transparent"
+						></span>
+						{opening ? 'Opening verse…' : 'Searching…'}
+					</p>
+				{:else if remaining.length}
+					<button
+						type="button"
+						onclick={() => search(true)}
+						class="mt-3 cursor-pointer rounded border border-border_accent px-3 py-2 text-sm hover:bg-white/5"
 					>
-						<path stroke="none" d="M0 0h24v24H0z" fill="none" />
-						<path d="M12 6l0 -3" /><path d="M16.25 7.75l2.15 -2.15" /><path d="M18 12l3 0" /><path
-							d="M16.25 16.25l2.15 2.15"
-						/>
-						<path d="M12 18l0 3" /><path d="M7.75 16.25l-2.15 2.15" /><path d="M6 12l-3 0" />
-						<path d="M7.75 7.75l-2.15 -2.15" />
-					</svg>
-				</div>
+						More results
+					</button>
+				{:else if !error && !results.length}
+					<p role="status" class="py-5 text-sm text-light_grey">
+						No verses found in {translation}.
+					</p>
+				{/if}
 			{/if}
 		</div>
-
-		<!-- dropdown -->
-		{#if showSuggestions && autoSuggestions.length > 0}
-			<ul
-				class="absolute top-full left-0 w-[96%] bg-[#1a1a1a] border border-border_accent border-t-0 rounded-b-sm overflow-hidden z-50 shadow-lg shadow-black/40"
-			>
-				{#each autoSuggestions as suggestion, i (suggestion)}
-					<li>
-						<button
-							type="button"
-							class="cursor-pointer w-full text-left px-3 py-2 text-sm flex items-center gap-2 bg-[#1a1a1a]
-                                   {i === selectedIndex
-								? 'bg-[#2a2a2a] text-[#e0e0e0]'
-								: 'text-[#aaaaaa] hover:bg-[#222222] hover:text-[#cccccc]'}
-                                   {i === autoSuggestions.length - 1
-								? ''
-								: 'border-b border-[#2a2a2a]'}"
-							onmouseenter={() => (selectedIndex = i)}
-							onmouseleave={() => (selectedIndex = -1)}
-							onclick={() => selectSuggestion(suggestion)}
-						>
-							<span>{suggestion}</span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
 	</div>
-</div>
+</dialog>

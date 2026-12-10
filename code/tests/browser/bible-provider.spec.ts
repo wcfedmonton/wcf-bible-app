@@ -129,6 +129,8 @@ test('keeps the home shell available after an initial provider outage (PRESENT-0
 	const response = await page.goto('/');
 	knownRegression();
 	expect.soft(response?.ok()).toBe(true);
-	await expect.soft(page.getByPlaceholder('Search by verse or phrase...')).toBeVisible();
+	await expect
+		.soft(page.getByRole('button', { name: 'Search by verse or phrase...' }))
+		.toBeVisible();
 	await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 });
