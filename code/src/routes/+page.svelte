@@ -11,6 +11,7 @@
 	const { data: initialData } = $props();
 
 	let dataState = $state({ ...initialData.initialVerse });
+	let initialVerseUnavailable = $state(initialData.initialVerseUnavailable);
 	setContext('dataState', { value: dataState });
 
 	const selectedSetIndex = $state({ value: -1 });
@@ -42,6 +43,7 @@
 		})!;
 
 		if (updatedData) {
+			if (updatedData.verseData.length > 0) initialVerseUnavailable = false;
 			dataState.osis = updatedData.osis;
 			dataState.verseData = updatedData.verseData;
 			dataState.verseLimit = updatedData.verseLimit;
@@ -71,6 +73,11 @@
 		</div>
 
 		<div class="w-full">
+			{#if initialVerseUnavailable}
+				<p role="alert" class="text-center">
+					The initial passage is unavailable. Search for a passage to try again.
+				</p>
+			{/if}
 			<Verse bind:dataState {fetchChapterData} />
 		</div>
 

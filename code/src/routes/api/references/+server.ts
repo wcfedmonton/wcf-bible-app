@@ -12,10 +12,10 @@ export async function GET({ url }): Promise<Response> {
 			status: 200
 		});
 	} catch {
-		return new Response(JSON.stringify({ suggestions: [] }), {
-			headers: { 'Content-Type': 'application/json' },
-			status: 200
-		});
+		return Response.json(
+			{ suggestions: [], message: 'The reference provider is unavailable.' },
+			{ status: 502 }
+		);
 	}
 }
 
@@ -31,9 +31,8 @@ async function getResults(query: string) {
 
 	results.forEach((result) => {
 		const resultUSFM = result.book;
-		const bookName = Object.entries(USFM).find(([, USFM]) => USFM === resultUSFM)![0];
-
-		suggestions.push(`${bookName} ${result.chapter}:${result.verse}`);
+		const bookName = Object.entries(USFM).find(([, code]) => code === resultUSFM)?.[0];
+		if (bookName) suggestions.push(`${bookName} ${result.chapter}:${result.verse}`);
 	});
 
 	return suggestions;
