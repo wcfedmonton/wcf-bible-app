@@ -1,22 +1,12 @@
-import type { VerseSet } from '$lib/utils.js';
-import { GATEWAY_ENDPOINT } from '$env/static/private';
+import type { RequestHandler } from './$types';
+import { proxySetRequest } from '$lib/server/setGateway';
 
-export async function GET({ request, cookies }) {
-	const userId = request.url.split('/')[5];
+export const GET: RequestHandler = ({ params, cookies }) => {
+	const token = cookies.get('idToken');
+	if (!token) return Response.json({ message: 'Sign in required.' }, { status: 401 });
 
-	const res = await fetch(`${GATEWAY_ENDPOINT}/users/${userId}/sets`, {
+	return proxySetRequest(fetch, `/users/${encodeURIComponent(params.id)}/sets`, {
 		method: 'GET',
-		headers: {
-			Authorization: cookies.get('idToken')!
-		}
+		headers: { Authorization: token }
 	});
-
-	const sets: VerseSet[] = await res.json();
-
-	return new Response(JSON.stringify(sets), {
-		status: 200,
-		headers: {
-			'Content-Type': 'application/json'
-		}
-	});
-}
+};
