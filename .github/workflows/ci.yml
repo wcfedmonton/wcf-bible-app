@@ -42,3 +42,11 @@ jobs:
         with:
           name: browser-test-results
           path: code/test-results/
+
+  deployment-ready:
+    name: Deployment tests passed
+    if: github.event_name == 'push'
+    needs: [lint-frontend, browser-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Lint, unit tests, and browser tests passed for this commit."
