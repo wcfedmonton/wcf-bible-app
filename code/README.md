@@ -40,3 +40,17 @@ npm run build
 You can preview the production build with `npm run preview`.
 
 > To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+
+## Browser regression tests
+
+From `code/`, install the dependencies and browser, then start the suite:
+
+```sh
+npm ci
+npx playwright install chromium
+npm run test:browser
+```
+
+Playwright starts SvelteKit with local Bible and gateway fixtures. The suite uses synthetic data and needs no service credentials. Set `PLAYWRIGHT_CHANNEL=msedge` to use an installed Microsoft Edge or `PLAYWRIGHT_PORT` to use a different local port.
+
+The search loading regressions in [the test plan](../TEST_PLAN.md) are expected failures after the browser reaches the loading state. Healthy lookups and failure-case setup must still pass. The recovery checks require the spinner to clear within five seconds, a visible error, and a successful in-page retry. Set `SEARCH_STRICT=1` to surface those failures as a nonzero test result. Remove the expected-failure annotation when the recovery behavior is fixed.
