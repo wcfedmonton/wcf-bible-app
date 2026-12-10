@@ -35,14 +35,14 @@
 	});
 
 	async function fetchChapterData(query: string) {
-		selectedSetIndex.value = -1; // make no set appear selected since the user will no longer be navigating through a set
-		navigatingSet.value = false;
 		const updatedData = await fetchChapter({
 			input: query,
 			...dataState
 		})!;
 
 		if (updatedData) {
+			selectedSetIndex.value = -1;
+			navigatingSet.value = false;
 			if (updatedData.verseData.length > 0) initialVerseUnavailable = false;
 			dataState.osis = updatedData.osis;
 			dataState.verseData = updatedData.verseData;

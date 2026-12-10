@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
-	import type { ContextValue } from '$lib/utils';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 
 	let userInput = $state('');
@@ -10,7 +8,14 @@
 	let autoSuggestions: string[] = $state([]);
 
 	let loading = $state(false);
-	const navigatingSet = getContext<ContextValue<boolean>>('navigatingSet');
+	let suggestionRevision = 0;
+
+	function closeSuggestions() {
+		suggestionRevision += 1;
+		autoSuggestions = [];
+		selectedIndex = -1;
+		showSuggestions = false;
+	}
 
 	/**
 	 * Handles selection of an auto-suggestion.
@@ -18,11 +23,7 @@
 	 * @param {string} suggestion - The selected suggestion value.
 	 */
 	async function selectSuggestion(suggestion: string) {
-		navigatingSet.value = false;
-
-		autoSuggestions = []; // clear the suggestions
-		selectedIndex = -1;
-		showSuggestions = false;
+		closeSuggestions();
 
 		loading = true;
 
@@ -38,6 +39,10 @@
 	 * @param {KeyboardEvent} event - The keyboard event triggered on key press.
 	 */
 	async function handleKeyDown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			closeSuggestions();
+			return;
+		}
 		if (!showSuggestions || autoSuggestions.length === 0) return;
 
 		if (event.key === 'ArrowDown') {
@@ -52,7 +57,7 @@
 			event.preventDefault();
 
 			showSuggestions = false;
-			navigatingSet.value = false;
+			suggestionRevision += 1;
 
 			if (selectedIndex >= 0) {
 				selectSuggestion(autoSuggestions[selectedIndex]);
@@ -71,7 +76,7 @@
 <svelte:window
 	onclick={(event) => {
 		if (!(event.target instanceof HTMLInputElement)) {
-			showSuggestions = false;
+			closeSuggestions();
 		}
 	}}
 />
@@ -105,11 +110,13 @@
 				{showSuggestions && autoSuggestions.length > 0
 					? 'rounded-tl-sm rounded-tr-sm rounded-b-none border-b-[#1a1a1a]'
 					: 'rounded-sm'}"
-				oninput={async () => {
-					autoSuggestions = await generateAutoSuggestions(userInput);
-					if (autoSuggestions.length > 0) {
-						showSuggestions = true;
-					}
+				oninput={async (event) => {
+					closeSuggestions();
+					const revision = suggestionRevision;
+					const suggestions = await generateAutoSuggestions(event.currentTarget.value);
+					if (revision !== suggestionRevision) return;
+					autoSuggestions = suggestions;
+					showSuggestions = suggestions.length > 0;
 				}}
 			/>
 

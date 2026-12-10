@@ -12,13 +12,6 @@ async function openHome(page: Page) {
 	});
 }
 
-function knownRegression() {
-	test.fail(
-		process.env.PRESENTATION_STRICT !== '1',
-		'Known search or presentation regression from TEST_PLAN.md'
-	);
-}
-
 test('late phrase suggestions cannot replace the current query (SEARCH-04)', async ({ page }) => {
 	await openHome(page);
 	let release!: () => void;
@@ -50,8 +43,6 @@ test('late phrase suggestions cannot replace the current query (SEARCH-04)', asy
 					requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
 				)
 		);
-
-		knownRegression();
 		await expect.soft(page.getByRole('button', { name: 'Genesis 1:1', exact: true })).toBeHidden();
 		await expect.soft(page.getByRole('button', { name: 'John 3:16', exact: true })).toBeVisible();
 		await expect(control(page)).toHaveValue('new hint');
@@ -69,8 +60,6 @@ test('keyboard lookup respects Escape when dismissing suggestions (SEARCH-05)', 
 	await expect(suggestion).toBeVisible();
 	await control(page).press('ArrowDown');
 	await control(page).press('Escape');
-
-	knownRegression();
 	await expect(suggestion).toBeHidden();
 });
 
@@ -95,8 +84,6 @@ test('replacing editor results clears an unavailable slot (SEARCH-06)', async ({
 	await input.fill('second phrase');
 	await input.press('Enter');
 	await expect(page.getByText('Exodus 1:1 (NIV)', { exact: true })).toBeVisible();
-
-	knownRegression();
 	await expect(old).toBeHidden();
 });
 
@@ -113,8 +100,6 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	await expect(page.locator('.animate-spin')).toBeHidden();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 	await page.getByRole('button', { name: 'next', exact: true }).click();
-
-	knownRegression();
 	await expect.soft(heading(page, 'John 1:2')).toBeVisible();
 	await expect(page.getByText('Initial fixture verse JHN.1.2')).toBeVisible();
 });
@@ -153,8 +138,6 @@ test('typing shortcuts do not change the displayed verse (PRESENT-02)', async ({
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 	await control(page).focus();
 	await control(page).press('ArrowRight');
-
-	knownRegression();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 });
 
