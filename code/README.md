@@ -60,3 +60,5 @@ Run `npm run test:unit` for the Bible reference parser and OSIS-to-USFM mapping 
 Use `npm run test:browser -- bible-provider` to run the Bible provider and initial page-load cases. Set `PROVIDER_STRICT=1` to surface the known failures in that suite.
 
 Use `npm run test:browser -- set-persistence` to run the set editor against a stateful gateway fixture. Set `PERSISTENCE_STRICT=1` to surface known write and reorder failures.
+
+Use `npm run test:browser -- set-file` for JSON download and import coverage. Set `FILE_STRICT=1` to surface known import failures.
