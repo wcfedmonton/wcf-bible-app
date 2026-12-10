@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { parseQuery } from '$lib/shared/format';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 
 	let userInput = $state('');
 	let selectedIndex = $state(-1);
-	let { fetchChapterData } = $props();
+	let { fetchChapterData, translation } = $props();
 	let showSuggestions = $state(false);
 	let autoSuggestions: string[] = $state([]);
 
@@ -64,7 +65,7 @@
 			} else {
 				loading = true;
 
-				await fetchChapterData(userInput);
+				await fetchChapterData(parseQuery(userInput) ? userInput : autoSuggestions[0]);
 
 				userInput = '';
 				loading = false;
@@ -113,7 +114,7 @@
 				oninput={async (event) => {
 					closeSuggestions();
 					const revision = suggestionRevision;
-					const suggestions = await generateAutoSuggestions(event.currentTarget.value);
+					const suggestions = await generateAutoSuggestions(event.currentTarget.value, translation);
 					if (revision !== suggestionRevision) return;
 					autoSuggestions = suggestions;
 					showSuggestions = suggestions.length > 0;

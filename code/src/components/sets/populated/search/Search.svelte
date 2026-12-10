@@ -28,7 +28,7 @@
 		const query = searchQuery.value;
 		const translation = selectedTranslation;
 		const set = selectedVerseSet.value;
-		const suggestions = (await generateAutoSuggestions(query))
+		const suggestions = (await generateAutoSuggestions(query, translation))
 			.slice(0, 3)
 			.map((suggestion) => (suggestion.includes(':') ? suggestion : suggestion + ':1'));
 		const results = await Promise.all(
