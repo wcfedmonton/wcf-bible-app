@@ -1,5 +1,60 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
+
+test('deleting one saved copy leaves the other copy after reload', async ({ page }) => {
+	const { readSets } = await openEditor(page);
+	const reference = 'John 3:16';
+	await page.route('**/api/verses?*', (route) =>
+		route.fulfill({ json: { verses: [{ id: 16, text: 'Duplicate verse fixture' }], numVerses: 1 } })
+	);
+	const field = page.getByRole('textbox');
+	await field.fill(reference);
+	await field.press('Enter');
+
+	const add = page.getByRole('button', { name: 'Add', exact: true });
+	const copies = page.locator('.grid').filter({ hasText: `${reference} (NIV)` });
+	await add.click();
+	await expect(copies).toHaveCount(1);
+	await add.click();
+	await expect(copies).toHaveCount(2);
+
+	const storedCopies = (await readSets())[0].verses.filter(
+		(verse) => verse.verseReference === reference
+	);
+	expect(storedCopies).toHaveLength(2);
+	expect(storedCopies[1].orderId).not.toBe(storedCopies[0].orderId);
+
+	await copies.first().getByRole('button', { name: 'verse set action' }).last().click();
+	await expect(copies).toHaveCount(1);
+	await page.reload();
+	await expect(copies).toHaveCount(1);
+	const remaining = (await readSets())[0].verses.filter(
+		(verse) => verse.verseReference === reference
+	);
+	expect(remaining.map((verse) => verse.orderId)).toEqual([storedCopies[1].orderId]);
+});
+
+test('verse-set gateway failures return an error and a request ID', async ({ page, request }) => {
+	await openEditor(page, { failCreateWith: 500 });
+	const response = await page.request.post('/api/sets', {
+		data: { item: { id: randomUUID(), name: 'Failed set', lastEdited: 'Dec 10, 2026' } }
+	});
+	expect(response.status()).toBe(500);
+	expect(response.headers()['x-request-id']).toMatch(/^[a-f\d-]{36}$/);
+
+	const userId = randomUUID();
+	const fixture = await request.post(`/__test/gateway/fixture/${userId}`, {
+		data: { sets: [], failRead: true }
+	});
+	expect(fixture.ok()).toBe(true);
+	const failedRead = await page.request.get(`/api/users/${userId}/sets`, {
+		headers: { Accept: 'application/json' }
+	});
+	expect(failedRead.status()).toBe(502);
+	expect(await failedRead.json()).toEqual({ message: 'Verse sets are temporarily unavailable.' });
+	expect(failedRead.headers()['x-request-id']).toMatch(/^[a-f\d-]{36}$/);
+});
 
 test('a successful set creation persists across reload (SET-01)', async ({ page }) => {
 	const { readSets } = await openEditor(page);
@@ -25,6 +80,7 @@ for (const failCreateWith of [400, 401, 403, 409, 500, 503]) {
 		const response = await saved;
 		const storedSets = await readSets();
 		expect(storedSets).toEqual([seed]);
+
 		expect.soft(response.ok(), 'the proxy must preserve failure').toBe(false);
 		await expect.soft(page.getByText('Untitled', { exact: true }).first()).toBeHidden();
 		await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
@@ -51,6 +107,7 @@ for (const failVerseWriteAt of [undefined, 2]) {
 		// The three row buttons currently share an aria-label. The first moves the verse up.
 		await middleVerse.getByRole('button', { name: 'verse set action' }).first().click();
 		await expect.poll(() => writes.length).toBeGreaterThan(0);
+
 		if (failVerseWriteAt) {
 			await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 		}

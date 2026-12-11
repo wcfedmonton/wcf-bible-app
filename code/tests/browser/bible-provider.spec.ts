@@ -301,7 +301,6 @@ test('keeps the home shell available after an initial provider outage (PRESENT-0
 	await page.getByLabel('Search translation').selectOption('NKJV');
 	await page.getByRole('button', { name: 'Search by verse or phrase...' }).click();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByLabel('Translation')).toHaveText('NKJV');
 	await dialog.getByRole('searchbox').fill('John 3:1');
 	const result = dialog.getByRole('button', { name: 'John 3:1' });
 	await expect(result).toContainText('Fixture API.Bible verse');

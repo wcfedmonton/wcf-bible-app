@@ -48,9 +48,14 @@
 		retryPage = undefined;
 	}
 
-	function closeSearch() {
+	function closeSearch(restoreFocus = true) {
 		dialog.close();
-		trigger.focus();
+		if (!restoreFocus) {
+			// Native dialog dismissal can restore focus to the trigger before the pointer click ends.
+			if (document.activeElement === trigger) trigger.blur();
+		} else if (document.activeElement !== trigger) {
+			trigger.focus({ preventScroll: true });
+		}
 		resetSearch();
 	}
 
@@ -106,7 +111,7 @@
 		timer = setTimeout(() => void search(), 250);
 	}
 
-	async function selectResult(reference: string) {
+	async function selectResult(reference: string, restoreFocus: boolean) {
 		if (opening) return;
 		cancelSearch();
 		opening = true;
@@ -114,7 +119,7 @@
 		retryPage = undefined;
 		try {
 			await fetchChapterData(reference);
-			closeSearch();
+			closeSearch(restoreFocus);
 		} catch (cause) {
 			error =
 				cause instanceof TranslationUnavailableError
@@ -135,7 +140,7 @@
 		if (results.length === 0) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
-			void selectResult(results[Math.max(selectedIndex, 0)].reference);
+			void selectResult(results[Math.max(selectedIndex, 0)].reference, true);
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			const offset = event.key === 'ArrowDown' ? 1 : -1;
@@ -166,31 +171,16 @@
 	</svg>
 {/snippet}
 
-{#snippet closeIcon()}
-	<svg
-		aria-hidden="true"
-		class="size-4"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="1.5"
-		stroke-linecap="round"
-	>
-		<path d="m6 6 12 12M18 6 6 18" />
-	</svg>
-{/snippet}
-
 <button
 	bind:this={trigger}
 	type="button"
 	aria-haspopup="dialog"
 	onclick={() => {
 		resetSearch();
-		trigger.focus();
 		dialog.showModal();
-		input.focus();
+		input.focus({ preventScroll: true });
 	}}
-	class="mr-4 flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] px-3 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
+	class="mr-4 flex h-9 w-[min(20.7rem,calc(100%-5.25rem))] cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] pr-3 pl-1.5 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:border-[#e05250] focus-visible:outline-none forced-colors:focus-visible:border-[Highlight]"
 >
 	{@render searchIcon()}
 	<span class="truncate font-light">Search by verse or phrase...</span>
@@ -199,24 +189,25 @@
 <dialog
 	bind:this={dialog}
 	aria-label="Verse search"
+	onpointerdown={(event) => {
+		if (!opening && event.target === dialog) {
+			event.preventDefault();
+			closeSearch(false);
+		}
+	}}
 	oncancel={(event) => {
 		event.preventDefault();
 		if (!opening) closeSearch();
 	}}
-	class="fixed inset-x-0 top-0 mx-auto my-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-[#191919] text-[#eee8e8] backdrop:bg-black/75 sm:top-[7dvh] sm:h-[82dvh] sm:w-[min(44rem,calc(100%-2rem))] sm:rounded-lg sm:border sm:border-border_accent sm:shadow-2xl"
+	class="fixed inset-auto top-4 right-4 m-0 w-[min(20.7rem,calc(100%-5.25rem))] max-w-none overflow-visible bg-transparent text-[#eee8e8] outline-none backdrop:bg-transparent"
 >
-	<div class="flex h-full flex-col">
-		<header class="flex flex-col gap-1 border-b border-border_accent px-5 pt-1 pb-4 sm:px-7">
-			<button
-				type="button"
-				aria-label="Close search"
-				disabled={opening}
-				onclick={closeSearch}
-				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xs text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
-				>{#if query.trim()}{@render closeIcon()}{:else}Close{/if}</button
-			>
+	<div class="flex max-h-[min(28rem,calc(100dvh-2rem))] flex-col">
+		<header class="shrink-0">
 			<div
-				class="flex items-center gap-3 rounded border border-border_accent bg-[#232323] px-3 text-light_grey focus-within:border-[#e05250]"
+				class={[
+					'flex h-9 items-center gap-2 rounded-t-sm border border-border_accent bg-[#1a1a1a] pr-1 pl-1.5 text-light_grey focus-within:border-[#e05250]',
+					!query.trim() && 'rounded-b-sm'
+				]}
 			>
 				{@render searchIcon()}
 				<input
@@ -229,33 +220,35 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
+					class="h-full min-w-0 flex-1 appearance-none bg-transparent text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
 				/>
-				{#if query.trim() && !opening}
+				{#if query.trim()}
 					<button
 						type="button"
-						aria-label="Clear search"
-						onclick={() => {
-							resetSearch();
-							input.focus();
-						}}
-						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
+						aria-label="Close search"
+						disabled={opening}
+						onclick={(event) => closeSearch(event.detail === 0)}
+						class="grid size-6 shrink-0 cursor-pointer place-items-center rounded border border-transparent hover:bg-white/10 focus-visible:border-[#e05250] focus-visible:outline-none disabled:opacity-50 forced-colors:focus-visible:border-[Highlight]"
+						><svg
+							aria-hidden="true"
+							class="size-4"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						>
+							<path d="m6 6 12 12M18 6 6 18" />
+						</svg></button
 					>
-						{@render closeIcon()}
-					</button>
 				{/if}
-				<span class="text-xs" aria-label="Translation">{translation}</span>
 			</div>
 		</header>
 
-		<div
-			class="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-black px-5 py-4 sm:px-7"
-		>
-			{#if !query.trim()}
-				<p class="py-5 text-sm text-light_grey">
-					Try a reference like John 3:16 or a phrase like “be still”.
-				</p>
-			{:else}
+		{#if query.trim()}
+			<div
+				class="min-h-0 overflow-y-auto overscroll-contain scrollbar-black rounded-b-sm border border-t-0 border-border_accent bg-[#1a1a1a] px-3 shadow-lg"
+			>
 				{#if error}
 					<p role="alert" class="py-2 text-sm text-[#ffa4a2]">{error}</p>
 				{/if}
@@ -271,14 +264,14 @@
 										: result.reference}
 									aria-describedby="verse-search-text-{index}"
 									disabled={opening}
-									onclick={() => selectResult(result.reference)}
+									onclick={(event) => selectResult(result.reference, event.detail === 0)}
 									class={[
-										'block w-full cursor-pointer rounded px-3 py-4 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset',
+										'block w-full cursor-pointer rounded py-2 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#e05250]',
 										index === selectedIndex && 'bg-white/10'
 									]}
 								>
 									<span>
-										<span class="block text-sm font-semibold text-[#f1807e]">
+										<span class="block text-xs font-semibold text-[#f1807e]">
 											{result.reference}
 											{#if result.fallbackTranslation}
 												<span class="ml-2 font-normal text-extra_light_grey"
@@ -288,7 +281,7 @@
 										</span>
 										<span
 											id="verse-search-text-{index}"
-											class="mt-1 block font-serif text-base leading-relaxed wrap-break-word"
+											class="mt-1 block font-serif text-sm leading-snug wrap-break-word"
 											>{result.text}</span
 										>
 									</span>
@@ -298,7 +291,7 @@
 					</ul>
 				{/if}
 				{#if loading || opening}
-					<p role="status" class="flex items-center gap-2 py-4 text-sm text-light_grey">
+					<p role="status" class="flex items-center gap-2 py-2 text-sm text-light_grey">
 						<span
 							aria-hidden="true"
 							class="size-4 animate-spin rounded-full border border-current border-r-transparent"
@@ -309,14 +302,14 @@
 					<button
 						type="button"
 						onclick={() => search(retryPage ?? true)}
-						class="mt-3 cursor-pointer rounded border border-border_accent px-3 py-2 text-sm hover:bg-white/5"
+						class="my-1.5 cursor-pointer rounded border border-border_accent px-2 py-0.5 text-xs hover:bg-white/5"
 					>
 						{retryPage === undefined ? 'More results' : 'Retry search'}
 					</button>
 				{:else if !error && !results.length}
-					<p role="status" class="py-5 text-sm text-light_grey">No results found.</p>
+					<p role="status" class="py-2 text-xs text-light_grey">No results found.</p>
 				{/if}
-			{/if}
-		</div>
+			</div>
+		{/if}
 	</div>
 </dialog>
