@@ -38,7 +38,11 @@
 	});
 
 	async function fetchChapterData(query: string, translation = dataState.translation) {
-		const updatedData = await fetchChapter({ input: query, translation });
+		const updatedData = await fetchChapter({
+			input: query,
+			translation,
+			signal: AbortSignal.timeout(8000)
+		});
 		if (!updatedData) throw new Error('Chapter has no verses');
 
 		selectedSetIndex.value = -1;
