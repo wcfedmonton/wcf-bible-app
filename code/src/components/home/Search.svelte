@@ -166,6 +166,20 @@
 	</svg>
 {/snippet}
 
+{#snippet closeIcon()}
+	<svg
+		aria-hidden="true"
+		class="size-4"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.5"
+		stroke-linecap="round"
+	>
+		<path d="m6 6 12 12M18 6 6 18" />
+	</svg>
+{/snippet}
+
 <button
 	bind:this={trigger}
 	type="button"
@@ -198,8 +212,8 @@
 				aria-label="Close search"
 				disabled={opening}
 				onclick={closeSearch}
-				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xl text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
-				><span aria-hidden="true">×</span></button
+				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xs text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
+				>{#if query.trim()}{@render closeIcon()}{:else}Close{/if}</button
 			>
 			<div
 				class="flex items-center gap-3 rounded border border-border_accent bg-[#232323] px-3 text-light_grey focus-within:border-[#e05250]"
@@ -217,7 +231,7 @@
 					autocomplete="off"
 					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none [&::-webkit-search-cancel-button]:hidden"
 				/>
-				{#if query && !opening}
+				{#if query.trim() && !opening}
 					<button
 						type="button"
 						aria-label="Clear search"
@@ -225,9 +239,9 @@
 							resetSearch();
 							input.focus();
 						}}
-						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-xl leading-none text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
+						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
 					>
-						<span aria-hidden="true">×</span>
+						{@render closeIcon()}
 					</button>
 				{/if}
 				<span class="text-xs" aria-label="Translation">{translation}</span>
