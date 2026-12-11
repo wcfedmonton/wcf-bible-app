@@ -6,6 +6,7 @@ import type { BibleTranslation, Verse } from '$lib/server/bible';
 type FetchChapterParams = {
 	input: string;
 	translation: BibleTranslation;
+	signal?: AbortSignal;
 	fetch?: typeof globalThis.fetch; // a 'fetch' field is included because a different 'fetch' fn is used on the server
 };
 
@@ -64,7 +65,7 @@ export async function fetchChapter(
 		verses: verseData,
 		numVerses: verseLimit,
 		fallbackTranslation
-	} = await fetchChapterVerses(osis, options.translation, options.fetch);
+	} = await fetchChapterVerses(osis, options.translation, options.fetch, options.signal);
 	if (!verseData.length) return;
 	const selectedVerseIndex = Math.max(
 		verseData.findIndex((verse) => Number(verse.id) === osis.selectedVerse),

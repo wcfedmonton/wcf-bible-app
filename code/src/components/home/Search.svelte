@@ -166,6 +166,20 @@
 	</svg>
 {/snippet}
 
+{#snippet closeIcon()}
+	<svg
+		aria-hidden="true"
+		class="size-4"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.5"
+		stroke-linecap="round"
+	>
+		<path d="m6 6 12 12M18 6 6 18" />
+	</svg>
+{/snippet}
+
 <button
 	bind:this={trigger}
 	type="button"
@@ -179,7 +193,7 @@
 	class="mr-4 flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] px-3 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
 >
 	{@render searchIcon()}
-	<span class="truncate">Search by verse or phrase...</span>
+	<span class="truncate font-light">Search by verse or phrase...</span>
 </button>
 
 <dialog
@@ -198,8 +212,8 @@
 				aria-label="Close search"
 				disabled={opening}
 				onclick={closeSearch}
-				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xl text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
-				><span aria-hidden="true">×</span></button
+				class="mr-[-1rem] grid size-9 self-end cursor-pointer place-items-center rounded text-xs text-light_grey focus-visible:outline-2 disabled:opacity-50 sm:mr-[-1.5rem]"
+				>{#if query.trim()}{@render closeIcon()}{:else}Close{/if}</button
 			>
 			<div
 				class="flex items-center gap-3 rounded border border-border_accent bg-[#232323] px-3 text-light_grey focus-within:border-[#e05250]"
@@ -215,9 +229,9 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none [&::-webkit-search-cancel-button]:hidden"
+					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
 				/>
-				{#if query && !opening}
+				{#if query.trim() && !opening}
 					<button
 						type="button"
 						aria-label="Clear search"
@@ -225,16 +239,18 @@
 							resetSearch();
 							input.focus();
 						}}
-						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-xl leading-none text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
+						class="grid size-8 shrink-0 cursor-pointer place-items-center rounded text-extra_light_grey hover:bg-white/10 hover:text-white focus-visible:outline-2"
 					>
-						<span aria-hidden="true">×</span>
+						{@render closeIcon()}
 					</button>
 				{/if}
 				<span class="text-xs" aria-label="Translation">{translation}</span>
 			</div>
 		</header>
 
-		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7">
+		<div
+			class="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-black px-5 py-4 sm:px-7"
+		>
 			{#if !query.trim()}
 				<p class="py-5 text-sm text-light_grey">
 					Try a reference like John 3:16 or a phrase like “be still”.

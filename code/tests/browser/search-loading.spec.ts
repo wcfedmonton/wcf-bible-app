@@ -103,7 +103,7 @@ async function expectRecovery(
 		expect.soft(controls.alert, 'an accessible error is shown').toBeVisible(options)
 	]);
 
-	if (await controls.input.isEnabled()) {
+	if ((await controls.input.isVisible()) && (await controls.input.isEnabled())) {
 		await submit(page, { ...search, entry: 'type' }, 'Genesis 1:1');
 		await expect
 			.soft(page.getByText(recoveryText, { exact: true }), 'a retry completes on the same page')
@@ -154,7 +154,12 @@ for (const search of searches) {
 
 				const pending = gate();
 				const received = gate();
-				const endpoint = search.phrase ? references : lookup;
+				const stallAfterClick = search.entry === 'pointer' && !respond;
+				const endpoint = stallAfterClick
+					? (url: URL) => url.pathname === '/api/verses' && !url.searchParams.has('verse')
+					: search.phrase
+						? references
+						: lookup;
 				await page.route(
 					endpoint,
 					async (route) => {
@@ -173,6 +178,9 @@ for (const search of searches) {
 
 				try {
 					await submit(page, search, search.phrase ? 'a fixture phrase' : undefined);
+					if (stallAfterClick) {
+						await page.getByRole('dialog').getByRole('button', { name: 'John 3:16' }).click();
+					}
 					await received.wait;
 					await expect(controls.spinner, 'the request enters the loading state').toBeVisible();
 					if (respond) pending.release();
