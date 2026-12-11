@@ -105,7 +105,7 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	await expect(dialog.getByRole('button')).toHaveCount(1);
 	await dialog.getByRole('button', { name: 'Close search' }).click();
 	await expect(page.getByRole('dialog')).toBeHidden();
-	await expect(searchButton(page)).toBeFocused();
+	await expect(searchButton(page)).not.toBeFocused();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 	await page.getByRole('button', { name: 'next', exact: true }).click();
 
@@ -208,6 +208,84 @@ test('search results drop down directly beneath the corner search bar', async ({
 	await expect(results.getByRole('button', { name: 'Genesis 1:1', exact: true })).toBeVisible();
 	const resultsBounds = (await results.boundingBox())!;
 	expect(resultsBounds.y).toBe(triggerBounds.y + triggerBounds.height);
+});
+
+test('clicking a search result does not refocus search during verse navigation', async ({
+	page
+}) => {
+	await openHome(page);
+	const trigger = searchButton(page);
+	const dialog = page.getByRole('dialog', { name: 'Verse search' });
+	const idleBorder = await trigger.evaluate((element) => getComputedStyle(element).borderTopColor);
+
+	await trigger.click();
+	await control(page).fill('Genesis 1:1');
+	await dialog.getByRole('button', { name: 'Genesis 1:1', exact: true }).click();
+	await expect(heading(page, 'Genesis 1:1')).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await expect(trigger).not.toBeFocused();
+
+	await page.getByRole('button', { name: 'next', exact: true }).click();
+	await expect(heading(page, 'Genesis 1:2')).toBeVisible();
+	await page.getByRole('button', { name: 'previous', exact: true }).click();
+	await expect(heading(page, 'Genesis 1:1')).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await expect(trigger).not.toBeFocused();
+	await expect(trigger).toHaveCSS('border-top-color', idleBorder);
+
+	await trigger.click();
+	await control(page).fill('Genesis 1:1');
+	await expect(dialog.getByRole('button', { name: 'Genesis 1:1', exact: true })).toBeVisible();
+	await control(page).press('Enter');
+	await expect(dialog).toBeHidden();
+	await expect(trigger).toBeFocused();
+});
+
+test('the home search bar keeps a single border after pointer and keyboard dismissal', async ({
+	page
+}) => {
+	await openHome(page);
+	const trigger = searchButton(page);
+	const dialog = page.getByRole('dialog', { name: 'Verse search' });
+	const field = dialog.getByRole('searchbox');
+	const frame = field.locator('..');
+	const bounds = await trigger.boundingBox();
+	const idleBorder = await trigger.evaluate((element) => getComputedStyle(element).borderTopColor);
+	await expect(trigger).toHaveCSS('border-top-width', '1px');
+
+	await trigger.click();
+	await expect(field).toBeFocused();
+	await expect(frame).toHaveCSS('border-top-width', '1px');
+	await field.fill('Genesis 1:1');
+	await page.mouse.click(4, 200);
+	await expect(dialog).toBeHidden();
+	await expect(trigger).not.toBeFocused();
+	await expect(trigger).toHaveCSS('border-top-color', idleBorder);
+	await expect(trigger).toHaveCSS('border-top-width', '1px');
+	await expect(trigger).toHaveCSS('outline-style', 'none');
+	expect(await trigger.boundingBox()).toEqual(bounds);
+
+	await page.getByRole('button', { name: 'next', exact: true }).click();
+	await expect(heading(page, 'John 1:2')).toBeVisible();
+	await page.getByRole('button', { name: 'previous', exact: true }).click();
+	await expect(heading(page, 'John 1:1')).toBeVisible();
+	await expect(trigger).not.toBeFocused();
+	await expect(trigger).toHaveCSS('border-top-color', idleBorder);
+
+	await page.getByRole('button', { name: 'Open panel' }).focus();
+	await page.keyboard.press('Tab');
+	await expect(trigger).toBeFocused();
+	await expect(trigger).toHaveCSS('border-top-color', 'rgb(224, 82, 80)');
+	await expect(trigger).toHaveCSS('outline-style', 'none');
+	await page.keyboard.press('Enter');
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(trigger).toBeFocused();
+	await expect(trigger).toHaveCSS('border-top-width', '1px');
+	await expect(trigger).toHaveCSS('outline-style', 'none');
+	expect(await trigger.boundingBox()).toEqual(bounds);
 });
 
 test('editor searches survive outside clicks until the query is cleared (SEARCH-06)', async ({

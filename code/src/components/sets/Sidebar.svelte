@@ -57,7 +57,6 @@
 <div class="w-[28%] min-w-70 min-h-dvh max-h-dvh border-solid border-r-1 border-r-border_accent">
 	<div class="w-full h-25 flex justify-center items-center border-b-1 border-b-border_accent">
 		<div class="w-[91%] h-[20%] flex flex-col justify-center">
-
 			<div class="flex flex-row justify-between">
 				<Button eventHandler={addVerseSet} prompt="New Set" icon={add} />
 				<Button eventHandler={() => (showImportModal = true)} prompt="Import Set" icon={download} />

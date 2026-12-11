@@ -48,9 +48,14 @@
 		retryPage = undefined;
 	}
 
-	function closeSearch() {
+	function closeSearch(restoreFocus = true) {
 		dialog.close();
-		trigger.focus();
+		if (!restoreFocus) {
+			// Native dialog dismissal can restore focus to the trigger before the pointer click ends.
+			if (document.activeElement === trigger) trigger.blur();
+		} else if (document.activeElement !== trigger) {
+			trigger.focus({ preventScroll: true });
+		}
 		resetSearch();
 	}
 
@@ -106,7 +111,7 @@
 		timer = setTimeout(() => void search(), 250);
 	}
 
-	async function selectResult(reference: string) {
+	async function selectResult(reference: string, restoreFocus: boolean) {
 		if (opening) return;
 		cancelSearch();
 		opening = true;
@@ -114,7 +119,7 @@
 		retryPage = undefined;
 		try {
 			await fetchChapterData(reference);
-			closeSearch();
+			closeSearch(restoreFocus);
 		} catch (cause) {
 			error =
 				cause instanceof TranslationUnavailableError
@@ -135,7 +140,7 @@
 		if (results.length === 0) return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
-			void selectResult(results[Math.max(selectedIndex, 0)].reference);
+			void selectResult(results[Math.max(selectedIndex, 0)].reference, true);
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			const offset = event.key === 'ArrowDown' ? 1 : -1;
@@ -172,11 +177,10 @@
 	aria-haspopup="dialog"
 	onclick={() => {
 		resetSearch();
-		trigger.focus();
 		dialog.showModal();
-		input.focus();
+		input.focus({ preventScroll: true });
 	}}
-	class="mr-4 flex h-9 w-[min(20.7rem,calc(100%-5.25rem))] cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] pr-3 pl-1.5 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
+	class="mr-4 flex h-9 w-[min(20.7rem,calc(100%-5.25rem))] cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] pr-3 pl-1.5 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:border-[#e05250] focus-visible:outline-none forced-colors:focus-visible:border-[Highlight]"
 >
 	{@render searchIcon()}
 	<span class="truncate font-light">Search by verse or phrase...</span>
@@ -188,14 +192,14 @@
 	onpointerdown={(event) => {
 		if (!opening && event.target === dialog) {
 			event.preventDefault();
-			closeSearch();
+			closeSearch(false);
 		}
 	}}
 	oncancel={(event) => {
 		event.preventDefault();
 		if (!opening) closeSearch();
 	}}
-	class="fixed inset-auto top-4 right-4 m-0 w-[min(20.7rem,calc(100%-5.25rem))] max-w-none overflow-visible bg-transparent text-[#eee8e8] backdrop:bg-transparent"
+	class="fixed inset-auto top-4 right-4 m-0 w-[min(20.7rem,calc(100%-5.25rem))] max-w-none overflow-visible bg-transparent text-[#eee8e8] outline-none backdrop:bg-transparent"
 >
 	<div class="flex max-h-[min(28rem,calc(100dvh-2rem))] flex-col">
 		<header class="shrink-0">
@@ -216,15 +220,15 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="h-full min-w-0 flex-1 text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
+					class="h-full min-w-0 flex-1 appearance-none bg-transparent text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
 				/>
 				{#if query.trim()}
 					<button
 						type="button"
 						aria-label="Close search"
 						disabled={opening}
-						onclick={closeSearch}
-						class="grid size-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50"
+						onclick={(event) => closeSearch(event.detail === 0)}
+						class="grid size-6 shrink-0 cursor-pointer place-items-center rounded border border-transparent hover:bg-white/10 focus-visible:border-[#e05250] focus-visible:outline-none disabled:opacity-50 forced-colors:focus-visible:border-[Highlight]"
 						><svg
 							aria-hidden="true"
 							class="size-4"
@@ -260,9 +264,9 @@
 										: result.reference}
 									aria-describedby="verse-search-text-{index}"
 									disabled={opening}
-									onclick={() => selectResult(result.reference)}
+									onclick={(event) => selectResult(result.reference, event.detail === 0)}
 									class={[
-										'block w-full cursor-pointer rounded py-2 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset',
+										'block w-full cursor-pointer rounded py-2 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#e05250]',
 										index === selectedIndex && 'bg-white/10'
 									]}
 								>
