@@ -234,7 +234,9 @@
 			</div>
 		</header>
 
-		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7">
+		<div
+			class="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-black px-5 py-4 sm:px-7"
+		>
 			{#if !query.trim()}
 				<p class="py-5 text-sm text-light_grey">
 					Try a reference like John 3:16 or a phrase like “be still”.
