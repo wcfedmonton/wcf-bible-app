@@ -4,14 +4,13 @@
 	import { Verse } from '$lib/Verse';
 	import { getContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
-	import type { ContextValue } from '$lib/utils';
-	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
-	const setWrite = getContext<SetMutationState>('setWrite');
+	import { getDate, type ContextValue } from '$lib/utils';
 
 	const { searchResult, index }: { searchResult: Verse; index: number } = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
+	const addState = getContext<{ pending: boolean; error: string }>('addVerseState');
 	const searchResults = getContext<ContextValue<VerseSet[]>>('searchResults');
 	const showBottomBorder = $derived(index < searchResults.value.length - 1);
 
@@ -41,30 +40,38 @@
 		<Button
 			icon={add}
 			prompt="Add"
-			disabledCondition={setWrite.pending}
-			eventHandler={() =>
-				runSetMutation(setWrite, 'Could not add the verse. Try again.', async () => {
-					const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
-					if (!set || searchResult.verseSetId !== set.id) return;
-					const verse = new Verse({
+			disabledCondition={addState.pending}
+			eventHandler={async () => {
+				const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
+				if (addState.pending || !set || searchResult.verseSetId !== set.id) return;
+
+				addState.pending = true;
+				addState.error = '';
+				try {
+					const verseToAdd = new Verse({
 						...searchResult,
 						orderId: Math.max(0, ...set.verses.map((entry) => entry.orderId)) + 1
 					});
-					await verse.saveVerse();
-					const replacement = new VerseSet(set.id, set.name, set.lastEdited, [
+					const replacement = new VerseSet(set.id, set.name, getDate(), [
 						...set.verses,
-						verse
+						verseToAdd
 					]);
+					await verseToAdd.saveVerse();
 					try {
 						await replacement.saveVerseSet();
 					} catch (error) {
-						await Promise.allSettled([verse.deleteFromSet()]);
+						await Promise.allSettled([verseToAdd.deleteFromSet()]);
 						throw error;
 					}
 					verseSets.value = verseSets.value.map((entry) =>
 						entry.id === set.id ? replacement : entry
 					);
-				})}
+				} catch {
+					addState.error = 'Could not add the verse. Try again.';
+				} finally {
+					addState.pending = false;
+				}
+			}}
 		/>
 	</div>
 </div>

@@ -1,12 +1,14 @@
 <script lang="ts">
 	import SearchResult from './SearchResult.svelte';
 
-	import { getContext } from 'svelte';
+	import { getContext, setContext } from 'svelte';
 	import { Verse } from '$lib/Verse';
 	import type { ContextValue, Verse as VerseResult } from '$lib/utils';
 
 	const queryCopy = $state(getContext<ContextValue<string>>('queryCopy'));
 	const searchResults = getContext<ContextValue<VerseResult[]>>('searchResults');
+	const addState = $state({ pending: false, error: '' });
+	setContext('addVerseState', addState);
 	const { selectedTranslation }: { selectedTranslation: string } = $props();
 
 	// shorten the query if it's too long so that it doesn't break the UI
@@ -25,6 +27,9 @@
 			</p>
 		</div>
 
+		{#if addState.error}
+			<p role="alert" class="px-4 py-2 text-sm text-error_red">{addState.error}</p>
+		{/if}
 		{#if searchResults.value.length > 0}
 			{#each searchResults.value as result, index (index)}
 				<SearchResult searchResult={new Verse(result)} {index} />

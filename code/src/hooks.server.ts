@@ -1,8 +1,41 @@
 import { saveTokens } from '$lib/utils';
 import { refreshTokens } from '$lib/actions/aws';
-import type { Cookies } from '@sveltejs/kit';
+import { errorDetails, logEvent, observe, requestContext } from '$lib/server/observability';
+import { randomUUID } from 'node:crypto';
+import type { Cookies, Handle, HandleFetch, HandleServerError } from '@sveltejs/kit';
 
-export async function handle({ event, resolve }) {
+export const handle: Handle = async ({ event, resolve }) => {
+	const requestId = requestContext.getStore()?.requestId ?? randomUUID();
+	return requestContext.run({ requestId }, async () => {
+		const start = performance.now();
+		const response = await resolveRequest(event, () => resolve(event));
+		const status = response.status;
+		logEvent(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', 'request.complete', {
+			method: event.request.method,
+			route: event.route.id,
+			status,
+			durationMs: Math.round(performance.now() - start)
+		});
+		const headers = new Headers(response.headers);
+		headers.set('X-Request-ID', requestId);
+		return new Response(response.body, { status, statusText: response.statusText, headers });
+	});
+};
+
+export const handleError: HandleServerError = ({ error, event, status, message }) => {
+	logEvent('error', 'request.error', {
+		method: event.request.method,
+		route: event.route.id,
+		status,
+		...errorDetails(error)
+	});
+	return { message };
+};
+
+async function resolveRequest(
+	event: Parameters<Handle>[0]['event'],
+	resolve: () => Response | Promise<Response>
+) {
 	const authenticated = event.cookies.get('refreshToken') && event.cookies.get('idToken');
 	const privateRoutes = ['/verse-sets']; // can be expanded later to include other routes
 
@@ -14,10 +47,17 @@ export async function handle({ event, resolve }) {
 		});
 	}
 
-	return resolve(event);
+	return resolve();
 }
 
-export async function handleFetch({ event, request, fetch }) {
+export const handleFetch: HandleFetch = (input) => {
+	const { event, request } = input;
+	const url = new URL(request.url);
+	const target = url.origin === event.url.origin ? 'same-origin' : url.hostname;
+	return observe(`${request.method} ${target}`, () => fetchWithSession(input));
+};
+
+async function fetchWithSession({ event, request, fetch }: Parameters<HandleFetch>[0]) {
 	// when the token expires, it will automatically be removed from the cookies
 	// object because of the configuration used when it was first saved. thus, if we want
 	// to check for expiration, it suffices to verify the existence of the token
@@ -26,7 +66,8 @@ export async function handleFetch({ event, request, fetch }) {
 		event.cookies.get('refreshToken')
 	) {
 		const session = await refreshTokens(event.cookies.get('refreshToken')!);
-		saveTokens({ cookieObj: event.cookies, session });
+		if (session) saveTokens({ cookieObj: event.cookies, session });
+		else logEvent('warn', 'auth.refresh.unavailable', { route: event.route.id });
 	}
 
 	const defaultHeaders = {
@@ -39,6 +80,7 @@ export async function handleFetch({ event, request, fetch }) {
 	// because we need to track who owns a set.
 	// NOTE: this condition could be extended to include other routes
 	if (request.method === 'POST' && request.url.endsWith('/sets')) {
+		if (!event.cookies.get('idToken')) return new Response(null, { status: 401 });
 		request = await addUserIdToRequest(event.cookies, request, defaultHeaders);
 	} else {
 		request = new Request(request, {

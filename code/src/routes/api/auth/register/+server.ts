@@ -18,6 +18,7 @@ export async function POST({ request, cookies }): Promise<Response> {
 				headers: { 'Content-Type': 'application/json' }
 			});
 		}
+		throw error;
 	}
 
 	return new Response(JSON.stringify({ message: 'User successfully created.' }), {

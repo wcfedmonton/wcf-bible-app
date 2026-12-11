@@ -4,6 +4,7 @@ import asv from '$lib/server/phrase-index/ASV.txt?raw';
 import bsb from '$lib/server/phrase-index/BSB.txt?raw';
 import kjv from '$lib/server/phrase-index/KJV.txt?raw';
 import type { RequestHandler } from './$types';
+import { errorDetails, logEvent, observe } from '$lib/server/observability';
 
 const editions = [
 	{ translation: 'BSB', rows: bsb.trimEnd().split(/\r?\n/) },
@@ -23,10 +24,12 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	try {
 		const endpoint = new URL('https://api.biblesdk.com/search');
 		endpoint.searchParams.set('query', query);
-		const response = await fetch(endpoint, {
-			headers: { Accept: 'application/json' },
-			signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)])
-		});
+		const response = await observe('GET api.biblesdk.com', () =>
+			fetch(endpoint, {
+				headers: { Accept: 'application/json' },
+				signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)])
+			})
+		);
 		if (!response.ok) throw new Error('Topic search request failed');
 		const payload: { matches?: unknown } = await response.json();
 		if (!Array.isArray(payload?.matches)) throw new Error('Invalid topic search response');
@@ -39,7 +42,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			}
 		}
 		return Response.json({ suggestions: [...suggestions] });
-	} catch {
+	} catch (error) {
+		logEvent('warn', 'references.keyword_fallback', errorDetails(error));
 		return Response.json({ suggestions: findKeywordMatches(query, translation, editions) });
 	}
 };

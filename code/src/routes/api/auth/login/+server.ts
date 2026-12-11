@@ -17,7 +17,7 @@ export async function POST({ request, cookies }) {
 				headers: { 'Content-Type': 'application/json' }
 			});
 		}
-		return Response.json({ message: 'Sign-in is unavailable. Try again.' }, { status: 502 });
+		throw error;
 	}
 
 	return new Response(JSON.stringify({ message: 'User succesfully signed in.' }), {

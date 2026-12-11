@@ -2,11 +2,15 @@ import type { VerseSet } from '$lib/utils.js';
 import { fetchChapter } from '$lib/bible/chapterServices';
 import type { BibleTranslation } from '$lib/server/bible.js';
 import { parseQuery } from '$lib/shared/format';
+import { error } from '@sveltejs/kit';
+import { errorDetails, logEvent } from '$lib/server/observability';
 
 export async function load({ fetch, cookies }) {
 	const input = 'John 1:1';
 	const translation: BibleTranslation = 'NIV';
-	const data = (await fetchChapter({ input, translation, fetch }).catch(() => undefined)) ?? {
+	const data = (await fetchChapter({ input, translation, fetch }).catch((cause) => {
+		logEvent('warn', 'home.opening_verse.unavailable', errorDetails(cause));
+	})) ?? {
 		osis: parseQuery(input)!,
 		verseData: [],
 		verseLimit: 0,
@@ -20,6 +24,7 @@ export async function load({ fetch, cookies }) {
 			: '';
 
 		const res = await fetch(`api/users/${userId}/sets`);
+		if (!res.ok) error(502, 'Verse sets are temporarily unavailable.');
 		const sets: VerseSet[] = await res.json();
 
 		return {
