@@ -4,6 +4,7 @@
 	import { getContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
 	import type { ContextValue, Verse } from '$lib/utils';
+	import { DraftVerseRow } from '$lib/collaboration/editor.svelte';
 
 	const searchResults = getContext<ContextValue<Verse[]>>('searchResults');
 	const viewingSearchResults = getContext<ContextValue<string>>('viewingSearchResults');
@@ -57,7 +58,7 @@
 
 <div class={cssString}>
 	<div class="flex-1 w-[94%] border-b-border_accent overflow-auto scrollbar-black">
-		{#each verses as verse, index (verse)}
+		{#each verses as verse, index (verse instanceof DraftVerseRow ? verse.entryId : verse)}
 			<div class="grid grid-cols-[auto_1fr_auto] w-full gap-x-2">
 				<p class="text-light_grey row-start-1">
 					{index + 1 + '.'}

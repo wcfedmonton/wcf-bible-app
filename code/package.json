@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
+		"dev:collaboration": "node --import tsx scripts/local-collaboration.ts",
 		"build": "vite build",
 		"preview": "vite preview",
 		"test:browser": "playwright test",
@@ -44,6 +45,8 @@
 	},
 	"dependencies": {
 		"@aws-sdk/client-cognito-identity-provider": "^3.1014.0",
+		"@hocuspocus/provider": "^4.10.0",
+		"@hocuspocus/server": "^4.10.0",
 		"@tailwindcss/vite": "^4.2.2",
 		"@youversion/platform-core": "^1.20.2",
 		"amplify-adapter": "^1.3.0",

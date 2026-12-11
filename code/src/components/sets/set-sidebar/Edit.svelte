@@ -3,8 +3,10 @@
 
 	import { getContext } from 'svelte';
 	import type { ContextValue } from '$lib/utils';
+	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
 
 	const { setId } = $props();
+	const drafts = getContext<DraftEditor>(draftEditorContext);
 	const lastSetToOpenEdit = getContext<ContextValue<string>>('lastSetToOpenEdit');
 	const setNameInputDisabled = getContext<ContextValue<boolean>>('setNameInputDisabled');
 </script>
@@ -12,6 +14,7 @@
 <div class="relative">
 	<button
 		aria-label="show more options"
+		disabled={drafts.isDraft(setId) && !drafts.canEdit(setId)}
 		class="cursor-pointer text-light_grey hover:text-white"
 		onclick={(e) => {
 			e.stopPropagation();

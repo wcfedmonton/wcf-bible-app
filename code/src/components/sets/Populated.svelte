@@ -9,7 +9,13 @@
 	import { VerseSet } from '$lib/VerseSet';
 	import type { ContextValue, Verse } from '$lib/utils';
 
-	let { showExportModal = $bindable() } = $props();
+	let {
+		showExportModal = $bindable(),
+		onShare
+	}: {
+		showExportModal: boolean;
+		onShare?: (set: VerseSet) => void;
+	} = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
@@ -26,7 +32,7 @@
 </script>
 
 <div class="w-full h-screen">
-	<Header bind:showExportModal />
+	<Header bind:showExportModal {onShare} />
 	<Search bind:selectedTranslation />
 
 	{#if selectedVerseSet?.verses.length === 0 && searchResults.value.length === 0 && !viewingSearchResults.value}

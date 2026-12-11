@@ -1,0 +1,135 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { openEditor } from '../fixtures/editor';
+
+test.skip(
+	process.env.PLAYWRIGHT_COLLABORATION !== '1',
+	'Requires the local collaboration fixture.'
+);
+
+function references(page: Page) {
+	return page.locator('p').filter({ hasText: /^John 3:(1|3|4|16) \(NIV\)$/ });
+}
+
+test('two editor sessions sync edits and a fresh session restores the draft after restart', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	const directory = await mkdtemp(join(tmpdir(), 'wcf-sync-'));
+	let service: ChildProcess | undefined;
+	const port = Number(new URL(baseURL!).port) + 1;
+	async function start() {
+		service = spawn(process.execPath, ['--import', 'tsx', 'scripts/local-collaboration.ts'], {
+			env: {
+				...process.env,
+				COLLABORATION_LOCAL_PORT: String(port),
+				COLLABORATION_LOCAL_DB: join(directory, 'drafts.sqlite'),
+				COLLABORATION_LOCAL_ORIGIN: baseURL,
+				COLLABORATION_LOCAL_SECRET: 'local-browser-fixture'
+			},
+			stdio: ['ignore', 'ignore', 'inherit']
+		});
+		await expect
+			.poll(async () => {
+				const response = await page.request
+					.get(`http://127.0.0.1:${port}/drafts`, {
+						headers: {
+							Authorization: 'Bearer local-browser-fixture',
+							'X-Local-Draft-Owner': 'startup'
+						}
+					})
+					.catch(() => undefined);
+				return response?.status();
+			})
+			.toBe(200);
+	}
+	async function stop() {
+		if (!service || service.exitCode !== null || service.signalCode !== null) return;
+		const exited = once(service, 'exit');
+		service.kill();
+		await exited;
+	}
+	const otherContext = await browser.newContext({ baseURL });
+	try {
+		await start();
+		const { readSets, user } = await openEditor(page);
+		const readDrafts = async () => {
+			const response = await page.request.get(`http://127.0.0.1:${port}/drafts`, {
+				headers: { Authorization: 'Bearer local-browser-fixture', 'X-Local-Draft-Owner': user }
+			});
+			expect(response.ok()).toBe(true);
+			return response.json();
+		};
+		const cookies = await page.context().cookies();
+		await page.getByRole('button', { name: 'Share', exact: true }).click();
+		await page.getByRole('button', { name: 'Create shared draft', exact: true }).click();
+		await expect(page.getByRole('status')).toContainText('1 editing');
+		await expect(references(page)).toHaveText([
+			'John 3:1 (NIV)',
+			'John 3:3 (NIV)',
+			'John 3:4 (NIV)'
+		]);
+		const createdAt = (await readDrafts())[0].lastEdited;
+
+		await otherContext.addCookies(cookies);
+		const other = await otherContext.newPage();
+		await other.goto('/verse-sets');
+		await expect(other.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await other.getByRole('button', { name: /Persistence fixture set.*Shared draft/ }).click();
+		await expect(page.getByRole('status')).toContainText('2 editing');
+		await expect(other.getByRole('status')).toContainText('2 editing');
+
+		await page.getByRole('button', { name: 'verse set action', exact: true }).nth(1).click();
+		await expect(references(other)).toHaveText([
+			'John 3:3 (NIV)',
+			'John 3:1 (NIV)',
+			'John 3:4 (NIV)'
+		]);
+		await other.getByRole('button', { name: 'verse set action', exact: true }).nth(8).click();
+		await expect(references(page)).toHaveText(['John 3:3 (NIV)', 'John 3:1 (NIV)']);
+		const lookup = other.getByRole('textbox');
+		await lookup.fill('John 3:16');
+		await lookup.press('Enter');
+		await other.getByRole('button', { name: 'Add', exact: true }).first().click();
+		await expect(references(page)).toHaveText([
+			'John 3:3 (NIV)',
+			'John 3:1 (NIV)',
+			'John 3:16 (NIV)'
+		]);
+
+		const draftRow = page.getByRole('button', { name: /Persistence fixture set.*Shared draft/ });
+		await draftRow.getByRole('button', { name: 'show more options' }).click();
+		await page.getByRole('button', { name: 'Rename', exact: true }).click();
+		const rename = page.locator('input[maxlength="30"]');
+		await rename.fill('Sunday draft');
+		await rename.press('Enter');
+		await expect(other.getByRole('button', { name: /Sunday draft.*Shared draft/ })).toBeVisible();
+		expect((await readSets())[0].verses.map(({ orderId }) => orderId)).toEqual([1, 3, 4]);
+
+		await expect.poll(async () => (await readDrafts())[0]?.name).toBe('Sunday draft');
+		expect((await readDrafts())[0].lastEdited).not.toBe(createdAt);
+		await other.close();
+		await page.goto('about:blank');
+		await stop();
+		await start();
+		const fresh = await otherContext.newPage();
+		await fresh.goto('/verse-sets');
+		await expect(fresh.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await fresh.getByRole('button', { name: /Sunday draft.*Shared draft/ }).click();
+		await expect(fresh.getByRole('status')).toContainText('1 editing');
+		await expect(references(fresh)).toHaveText([
+			'John 3:3 (NIV)',
+			'John 3:1 (NIV)',
+			'John 3:16 (NIV)'
+		]);
+	} finally {
+		await otherContext.close();
+		await stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

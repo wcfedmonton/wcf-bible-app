@@ -68,8 +68,8 @@
 	</div>
 
 	<div class="overflow-auto h-[calc(100vh-6.25rem)] scrollbar-black">
-		{#each sets as set, index (set)}
-			<VerseSetReference set={sets[index]} />
+		{#each sets as set (set.id)}
+			<VerseSetReference {set} />
 		{/each}
 	</div>
 </div>

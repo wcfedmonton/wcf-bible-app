@@ -3,15 +3,19 @@
 	import type { ContextValue } from '$lib/utils';
 	import { VerseSet } from '$lib/VerseSet';
 	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
 	const setWrite = getContext<SetMutationState>('setWrite');
+	const drafts = getContext<DraftEditor>(draftEditorContext);
 
 	let { set = $bindable() }: { set: VerseSet } = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('verseSetReference');
 
 	let newName = $state(set.name);
 	const setNameInputDisabled = getContext<ContextValue<boolean>>('setNameInputDisabled');
+	$effect(() => {
+		if (setNameInputDisabled.value) newName = set.name;
+	});
 </script>
 
 <div class="flex flex-col items-start w-[88%] min-w-55 h-10">
@@ -26,6 +30,11 @@
 				e.stopPropagation();
 
 				if (e.key === 'Enter' && newName.trim() !== '') {
+					if (drafts.isDraft(set.id)) {
+						if (drafts.canEdit(set.id)) drafts.rename(set.id, newName.trim());
+						setNameInputDisabled.value = true;
+						return;
+					}
 					const index = verseSets.value.findIndex((s) => s.id === set.id);
 
 					if (index === -1) return;
@@ -33,7 +42,6 @@
 						await set.saveVerseSet(newName.trim());
 						const replacement = new VerseSet(set.id, set.name, set.lastEdited, set.verses);
 						verseSets.value[index] = replacement;
-						selectedVerseSet.value = replacement;
 						setNameInputDisabled.value = true;
 					});
 				}
@@ -47,7 +55,8 @@
 		</p>
 	{/if}
 	<p class="pl-1 text-[0.7rem] text-light_grey">
-		{selectedVerseSet.value.verses.length +
-			`${selectedVerseSet.value.verses.length === 1 ? ' verse' : ' verses'}`}
+		{#if drafts.isDraft(set.id)}Shared draft{:else}
+			{set.verses.length + `${set.verses.length === 1 ? ' verse' : ' verses'}`}
+		{/if}
 	</p>
 </div>

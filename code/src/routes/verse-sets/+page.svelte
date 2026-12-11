@@ -5,24 +5,29 @@
 	import GeneralSidebar from '../../components/common/Sidebar.svelte';
 	import ImportSet from '../../components/sets/populated/modal/ImportSet.svelte';
 	import ExportSet from '../../components/sets/populated/modal/ExportSet.svelte';
+	import ShareSet from '../../components/sets/populated/modal/ShareSet.svelte';
 
-	import { setContext } from 'svelte';
+	import { setContext, untrack } from 'svelte';
 	import { Verse } from '$lib/Verse.js';
 	import { VerseSet } from '$lib/VerseSet.js';
 	import type { SetMutationState } from '$lib/setMutations';
+	import { DraftEditor, draftEditorContext } from '$lib/collaboration/editor.svelte';
+	import type { LocalDraft } from '$lib/collaboration/localDraft';
 
 	const { data } = $props();
-	// svelte-ignore state_referenced_locally
-
 	const sets: VerseSet[] = [];
+	const collaboration = untrack(() => data.collaboration);
+	const drafts = new DraftEditor();
+	setContext(draftEditorContext, drafts);
 
 	// initialize data classes so that user's updates can persist
-	data.data.forEach((set) => {
+	untrack(() => data.data).forEach((set) => {
 		const versesInSet: Verse[] = [];
 		set.verses.forEach((verseData) => versesInSet.push(new Verse(verseData)));
 
 		sets.push(new VerseSet(set.id, set.name, set.lastEdited, versesInSet));
 	});
+	for (const draft of collaboration?.drafts ?? []) sets.push(drafts.register(draft));
 
 	const verseSets = $state({ value: sets });
 	setContext('verseSets', verseSets);
@@ -34,10 +39,11 @@
 	});
 	setContext('selectedVerseSetId', selectedVerseSetId);
 
-	const selectedVerseSet = $derived({
-		value: verseSets.value.find((set) => set.id === selectedVerseSetId.value) ?? []
+	setContext('selectedVerseSet', {
+		get value() {
+			return verseSets.value.find((set) => set.id === selectedVerseSetId.value);
+		}
 	});
-	setContext('selectedVerseSet', selectedVerseSet);
 
 	const searchResults = $state({ value: [] });
 	setContext('searchResults', searchResults);
@@ -55,6 +61,27 @@
 
 	let showImportModal = $state(false);
 	let showExportModal = $state(false);
+	let shareSource = $state<VerseSet>();
+
+	$effect(() => {
+		const id = selectedVerseSetId.value;
+		if (!collaboration || !drafts.isDraft(id)) return;
+		return untrack(() =>
+			drafts.connect(id, collaboration.url, (set) => {
+				verseSets.value = verseSets.value.map((entry) => (entry.id === id ? set : entry));
+			})
+		);
+	});
+
+	function selectDraft(draft: LocalDraft) {
+		const set = drafts.register(draft);
+		if (!verseSets.value.some(({ id }) => id === set.id)) verseSets.value.push(set);
+		selectedVerseSetId.value = set.id;
+		searchResults.value = [];
+		searchQuery.value = '';
+		viewingSearchResults.value = false;
+		shareSource = undefined;
+	}
 </script>
 
 <div class="relative">
@@ -71,7 +98,14 @@
 		{#if empty}
 			<Empty />
 		{:else}
-			<Populated bind:showExportModal />
+			<Populated
+				bind:showExportModal
+				onShare={collaboration && !collaboration.unavailable
+					? (set) => {
+							shareSource = set;
+						}
+					: undefined}
+			/>
 		{/if}
 	</div>
 
@@ -81,5 +115,13 @@
 
 	{#if showExportModal}
 		<ExportSet bind:showExportModal />
+	{/if}
+
+	{#if shareSource}
+		<ShareSet
+			source={shareSource}
+			onClose={() => (shareSource = undefined)}
+			onCreate={selectDraft}
+		/>
 	{/if}
 </div>

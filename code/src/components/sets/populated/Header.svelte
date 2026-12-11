@@ -5,8 +5,16 @@
 
 	import type { ContextValue } from '$lib/utils';
 	import { VerseSet } from '$lib/VerseSet';
+	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
 
-	let { showExportModal = $bindable() } = $props();
+	let {
+		showExportModal = $bindable(),
+		onShare
+	}: {
+		showExportModal: boolean;
+		onShare?: (set: VerseSet) => void;
+	} = $props();
+	const drafts = getContext<DraftEditor>(draftEditorContext);
 
 	const id = getContext<ContextValue<string>>('selectedVerseSetId');
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
@@ -31,15 +39,24 @@
 	<div class="flex flex-row justify-between w-[94%] h-[3.2rem]">
 		<div class="flex flex-col gap-1">
 			<p class="font-serif text-3xl italic">{name}</p>
-			<p class="text-[0.8rem] text-light_grey">Last edited {lastEdited}</p>
+			<p class="text-[0.8rem] text-light_grey">
+				Last edited {lastEdited}
+				{#if drafts.isDraft(id.value)}
+					<span role="status" class="text-extra_light_grey"> · {drafts.status}</span>
+				{/if}
+			</p>
 		</div>
 
-		<div class="flex flex-row justify-end h-[2.6rem]">
+		<div class="flex flex-row justify-end gap-2 h-[2.6rem]">
+			{#if onShare && selectedVerseSet && !drafts.isDraft(id.value)}
+				<Button prompt="Share" icon="" eventHandler={() => onShare?.(selectedVerseSet!)} />
+			{/if}
 			<Button
 				prompt="Export"
 				icon={arrowUp}
 				eventHandler={() => (showExportModal = true)}
-				disabledCondition={selectedVerseSet?.verses.length === 0}
+				disabledCondition={selectedVerseSet?.verses.length === 0 ||
+					(drafts.isDraft(id.value) && !drafts.canEdit(id.value))}
 			/>
 		</div>
 	</div>

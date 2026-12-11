@@ -18,7 +18,7 @@
 	const queryCopy = getContext<ContextValue<string>>('queryCopy');
 	const searchQuery = getContext<ContextValue<string>>('searchQuery');
 	const searchResults = getContext<ContextValue<Verse[]>>('searchResults');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
+	const selectedVerseSet = getContext<ContextValue<VerseSet | undefined>>('selectedVerseSet');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
 	const viewingSearchResults = $derived(getContext<ContextValue<boolean>>('viewingSearchResults'));
 
@@ -47,9 +47,8 @@
 
 	async function updateSearchResults() {
 		const query = searchQuery.value.trim();
-		if (!query || loading) return;
-
 		const set = selectedVerseSet.value;
+		if (!query || loading || !set) return;
 		const translation = selectedTranslation;
 		const controller = new AbortController();
 		request = controller;
@@ -58,7 +57,7 @@
 		error = '';
 		const isCurrent = () =>
 			!signal.aborted &&
-			selectedVerseSet.value.id === set.id &&
+			selectedVerseSet.value?.id === set.id &&
 			selectedTranslation === translation &&
 			searchQuery.value.trim() === query;
 

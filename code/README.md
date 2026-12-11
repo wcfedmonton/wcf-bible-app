@@ -1,5 +1,28 @@
 # sv
 
+## Local collaborative Verse Sets
+
+Stage 2 runs with Node 24 and two loopback processes. Set the same
+`COLLABORATION_LOCAL_SECRET` in both terminals. In the sync terminal, set
+`COLLABORATION_LOCAL_ORIGIN=http://127.0.0.1:5173` and run
+`npm run dev:collaboration`. The default sync port is 4176. Set
+`COLLABORATION_LOCAL_PORT` in both terminals to override it.
+
+Run `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort` with the normal
+app environment in the second terminal. Open Verse Sets and choose **Share**
+then **Create shared draft** on a saved set. Sign into the same account in a
+second local browser session and select the draft in the set list. The sync
+service stores binary draft state in `.collaboration.sqlite`. Set
+`COLLABORATION_LOCAL_DB` in the sync terminal to use another database file.
+
+This slice uses the local app session and is disabled in production builds.
+Sharing across accounts by verified email, offline browser storage, and
+publishing are planned for later stages.
+
+Set `PLAYWRIGHT_COLLABORATION=1` and run
+`npm run test:browser -- tests/browser/collaboration.spec.ts` to run the two-session
+sync and restart regression using local fixtures.
+
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
 
 ## Creating a project
