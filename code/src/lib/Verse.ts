@@ -1,3 +1,5 @@
+import { requestSetMutation } from '$lib/setMutations';
+
 type VerseData = {
 	text: string;
 	orderId: number;
@@ -21,43 +23,24 @@ export class Verse {
 		this.verseReference = data.verseReference;
 	}
 
-	/**
-	 * Upserts the verse into the database.
-	 *
-	 * @param {number} newOrderId - The new order position for this verse.
-	 */
-	async saveVerse(newOrderId?: number) {
-		this.orderId = newOrderId ?? this.orderId;
-
-		return fetch(`api/sets/${this.verseSetId}/verses`, {
-			method: 'POST',
-			body: JSON.stringify({
-				item: {
-					text: this.text,
-					orderId: this.orderId,
-					verseSetId: this.verseSetId,
-					translation: this.translation,
-					verseReference: this.verseReference
-				},
-				tableName: 'Verses'
-			})
-		});
+	async saveVerse(newOrderId = this.orderId) {
+		await requestSetMutation(this.versesPath, 'POST', { ...this, orderId: newOrderId }, 'Verses');
+		this.orderId = newOrderId;
 	}
 
-	/**
-	 * Removes this verse from its associated verse set.
-	 * Sends a request to the database to persist the deletion.
-	 */
 	async deleteFromSet() {
-		return fetch(`api/sets/${this.verseSetId}/verses`, {
-			method: 'DELETE',
-			body: JSON.stringify({
-				item: {
-					orderId: this.orderId,
-					verseSetId: this.verseSetId
-				},
-				tableName: 'Verses'
-			})
-		});
+		await requestSetMutation(
+			this.versesPath,
+			'DELETE',
+			{
+				orderId: this.orderId,
+				verseSetId: this.verseSetId
+			},
+			'Verses'
+		);
+	}
+
+	private get versesPath() {
+		return `/api/sets/${encodeURIComponent(this.verseSetId)}/verses`;
 	}
 }

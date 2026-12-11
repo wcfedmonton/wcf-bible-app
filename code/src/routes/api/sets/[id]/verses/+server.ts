@@ -1,37 +1,31 @@
-import { GATEWAY_ENDPOINT } from '$env/static/private';
-import { error } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { z } from 'zod';
+import { proxySetRequest } from '$lib/server/setGateway';
 
-export async function POST({ request, fetch }) {
-	const body = await request.json();
+const key = z.object({ verseSetId: z.string().min(1), orderId: z.number().finite() });
+const verse = key.extend({
+	text: z.string(),
+	translation: z.string().min(1),
+	verseReference: z.string().min(1)
+});
 
-	const response = await fetch(`${GATEWAY_ENDPOINT}/sets/${body.item.verseSetId}/verses`, {
-		method: 'POST',
-		body: JSON.stringify(body)
+const updateVerse: RequestHandler = async ({ request, params, cookies, fetch }) => {
+	if (!cookies.get('idToken'))
+		return Response.json({ message: 'Sign in required.' }, { status: 401 });
+	const body = await request.json().catch(() => undefined);
+	const parsed = (request.method === 'POST' ? verse : key).safeParse(body?.item);
+	if (!parsed.success || parsed.data.verseSetId !== params.id) {
+		return Response.json(
+			{ message: 'Invalid verse data or mismatched verse set ID.' },
+			{ status: 400 }
+		);
+	}
+
+	return proxySetRequest(fetch, `/sets/${encodeURIComponent(params.id)}/verses`, {
+		method: request.method,
+		body: JSON.stringify({ item: parsed.data, tableName: 'Verses' })
 	});
-	if (!response.ok) error(response.status >= 400 ? response.status : 502, 'Could not add verse.');
+};
 
-	return new Response(JSON.stringify({ message: 'Verse added to set successfully.' }), {
-		status: 200,
-		headers: {
-			'Content-Type': 'application/json'
-		}
-	});
-}
-
-export async function DELETE({ request, fetch }) {
-	const body = await request.json();
-
-	const response = await fetch(`${GATEWAY_ENDPOINT}/sets/${body.item.verseSetId}/verses`, {
-		method: 'DELETE',
-		body: JSON.stringify(body)
-	});
-	if (!response.ok)
-		error(response.status >= 400 ? response.status : 502, 'Could not delete verse.');
-
-	return new Response(JSON.stringify({ message: 'Verse deleted successfully.' }), {
-		status: 200,
-		headers: {
-			'Content-Type': 'application/json'
-		}
-	});
-}
+export const POST = updateVerse;
+export const DELETE = updateVerse;

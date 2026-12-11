@@ -1,18 +1,22 @@
-import { GATEWAY_ENDPOINT } from '$env/static/private';
-import { error } from '@sveltejs/kit';
+import type { RequestHandler } from './$types';
+import { z } from 'zod';
+import { proxySetRequest } from '$lib/server/setGateway';
 
-export async function POST({ request, fetch }) {
-	const response = await fetch(`${GATEWAY_ENDPOINT}/sets`, {
-		method: 'POST',
-		body: JSON.stringify(await request.json())
-	});
-	if (!response.ok)
-		error(response.status >= 400 ? response.status : 502, 'Could not save verse set.');
+const set = z.object({ id: z.string().min(1), name: z.string(), lastEdited: z.string() });
 
-	return new Response(JSON.stringify({ message: 'Set sucessfuly created.' }), {
-		status: 201,
-		headers: {
-			'Content-Type': 'application/json'
-		}
-	});
-}
+export const POST: RequestHandler = async ({ request, cookies, fetch }) => {
+	if (!cookies.get('idToken'))
+		return Response.json({ message: 'Sign in required.' }, { status: 401 });
+	const body = await request.json().catch(() => undefined);
+	const parsed = set.safeParse(body?.item);
+	if (!parsed.success) return Response.json({ message: 'Invalid verse set.' }, { status: 400 });
+	return proxySetRequest(
+		fetch,
+		'/sets',
+		{
+			method: 'POST',
+			body: JSON.stringify({ item: parsed.data, tableName: 'VerseSets' })
+		},
+		201
+	);
+};

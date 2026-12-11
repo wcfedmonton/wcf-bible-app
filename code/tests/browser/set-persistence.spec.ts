@@ -35,17 +35,10 @@ test('deleting one saved copy leaves the other copy after reload', async ({ page
 	expect(remaining.map((verse) => verse.orderId)).toEqual([storedCopies[1].orderId]);
 });
 
-function knownRegression() {
-	test.fail(
-		process.env.PERSISTENCE_STRICT !== '1',
-		'Known verse-set persistence regression from TEST_PLAN.md'
-	);
-}
-
 test('verse-set gateway failures return an error and a request ID', async ({ page, request }) => {
 	await openEditor(page, { failCreateWith: 500 });
 	const response = await page.request.post('/api/sets', {
-		data: { item: { id: randomUUID(), name: 'Failed set' } }
+		data: { item: { id: randomUUID(), name: 'Failed set', lastEdited: 'Dec 10, 2026' } }
 	});
 	expect(response.status()).toBe(500);
 	expect(response.headers()['x-request-id']).toMatch(/^[a-f\d-]{36}$/);
@@ -88,7 +81,6 @@ for (const failCreateWith of [400, 401, 403, 409, 500, 503]) {
 		const storedSets = await readSets();
 		expect(storedSets).toEqual([seed]);
 
-		knownRegression();
 		expect.soft(response.ok(), 'the proxy must preserve failure').toBe(false);
 		await expect.soft(page.getByText('Untitled', { exact: true }).first()).toBeHidden();
 		await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
@@ -116,7 +108,6 @@ for (const failVerseWriteAt of [undefined, 2]) {
 		await middleVerse.getByRole('button', { name: 'verse set action' }).first().click();
 		await expect.poll(() => writes.length).toBeGreaterThan(0);
 
-		knownRegression();
 		if (failVerseWriteAt) {
 			await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 		}

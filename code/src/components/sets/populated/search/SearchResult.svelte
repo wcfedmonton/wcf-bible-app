@@ -52,17 +52,20 @@
 						...searchResult,
 						orderId: Math.max(0, ...set.verses.map((entry) => entry.orderId)) + 1
 					});
-					if (!(await verseToAdd.saveVerse()).ok) throw new Error('Verse write failed');
-
-					const index = verseSets.value.findIndex((entry) => entry.id === set.id);
-					const current = verseSets.value[index];
-					if (!current) return;
-					const replacement = new VerseSet(current.id, current.name, getDate(), [
-						...current.verses,
+					const replacement = new VerseSet(set.id, set.name, getDate(), [
+						...set.verses,
 						verseToAdd
 					]);
-					verseSets.value[index] = replacement;
-					await replacement.saveVerseSet();
+					await verseToAdd.saveVerse();
+					try {
+						await replacement.saveVerseSet();
+					} catch (error) {
+						await Promise.allSettled([verseToAdd.deleteFromSet()]);
+						throw error;
+					}
+					verseSets.value = verseSets.value.map((entry) =>
+						entry.id === set.id ? replacement : entry
+					);
 				} catch {
 					addState.error = 'Could not add the verse. Try again.';
 				} finally {
