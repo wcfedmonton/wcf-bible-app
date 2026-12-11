@@ -4,7 +4,7 @@
 
 	import { getContext, setContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
-	import type { ContextValue, Verse } from '$lib/utils';
+	import type { ContextValue } from '$lib/utils';
 
 	let { set = $bindable() } = $props<{ set: VerseSet }>();
 	setContext('verseSetReference', { value: set });
@@ -18,11 +18,7 @@
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
-
-	const searchQuery = getContext<ContextValue<string>>('searchQuery');
-	const searchResults = getContext<ContextValue<Verse[]>>('searchResults');
 	const lastSetToOpenEdit = getContext<ContextValue<string>>('lastSetToOpenEdit');
-	const viewingSearchResults = getContext<ContextValue<boolean>>('viewingSearchResults');
 </script>
 
 <svelte:window
@@ -30,7 +26,6 @@
 		lastSetToOpenEdit.value = '';
 		verseSetReference.value = set;
 		setNameInputDisabled.value = true;
-		viewingSearchResults.value = false;
 	}}
 />
 

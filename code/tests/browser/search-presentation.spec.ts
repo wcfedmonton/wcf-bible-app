@@ -188,3 +188,41 @@ test('public lookup controls fit on a narrow viewport (UI-01)', async ({ page })
 	await suggestion.click();
 	await expect(heading(page, 'Genesis 1:1')).toBeInViewport();
 });
+
+test('editor searches survive outside clicks until the query is cleared (SEARCH-06)', async ({
+	page
+}) => {
+	await openEditor(page);
+	let complete!: () => void;
+	const held = new Promise<void>((resolve) => {
+		complete = resolve;
+	});
+	await page.route('**/api/verses?*', async (route) => {
+		await held;
+		await route.fulfill({
+			json: { verses: [{ id: 16, text: 'Fixture search result' }], numVerses: 1 }
+		});
+	});
+
+	const field = page.getByRole('textbox');
+	const outside = page.getByText('CURRENT VERSES IN SET', { exact: true });
+	const result = page.getByText('John 3:16 (NIV)', { exact: true });
+	await field.fill('John 3:16');
+	const requested = page.waitForRequest('**/api/verses?*');
+
+	try {
+		await field.press('Enter');
+		await requested;
+		await outside.click();
+		await expect(field).toHaveValue('John 3:16');
+	} finally {
+		complete();
+	}
+
+	await expect(result).toBeVisible();
+	await outside.click();
+	await expect(field).toHaveValue('John 3:16');
+	await expect(result).toBeVisible();
+	await field.clear();
+	await expect(result).toBeHidden();
+});

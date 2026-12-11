@@ -193,7 +193,7 @@
 	class="mr-4 flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] px-3 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
 >
 	{@render searchIcon()}
-	<span class="truncate">Search by verse or phrase...</span>
+	<span class="truncate font-light">Search by verse or phrase...</span>
 </button>
 
 <dialog
@@ -229,7 +229,7 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none [&::-webkit-search-cancel-button]:hidden"
+					class="min-w-0 flex-1 py-3 text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
 				/>
 				{#if query.trim() && !opening}
 					<button

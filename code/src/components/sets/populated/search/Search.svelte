@@ -8,6 +8,7 @@
 	let { selectedTranslation = $bindable() }: { selectedTranslation: string } = $props();
 
 	let open = $state(false);
+	let translationControl: HTMLDivElement;
 	const translations: string[] = $derived(open ? getTranslations() : [selectedTranslation]);
 
 	let loading = $state(false);
@@ -18,6 +19,7 @@
 	const searchQuery = getContext<ContextValue<string>>('searchQuery');
 	const searchResults = getContext<ContextValue<Verse[]>>('searchResults');
 	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
+	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
 	const viewingSearchResults = $derived(getContext<ContextValue<boolean>>('viewingSearchResults'));
 
 	function cancelSearch() {
@@ -25,6 +27,21 @@
 		request = undefined;
 		loading = false;
 	}
+
+	function clearResults() {
+		cancelSearch();
+		error = '';
+		queryCopy.value = '';
+		searchResults.value = [];
+		viewingSearchResults.value = false;
+	}
+
+	$effect(() => {
+		if (selectedVerseSetId.value) {
+			searchQuery.value = '';
+			clearResults();
+		}
+	});
 
 	onDestroy(cancelSearch);
 
@@ -77,18 +94,12 @@
 
 <svelte:window
 	onclick={(event) => {
-		if (!(event.target instanceof HTMLInputElement)) {
-			cancelSearch();
-			error = '';
-			searchQuery.value = '';
-			searchResults.value = [];
-			viewingSearchResults.value = false;
-		}
+		if (event.target instanceof Node && !translationControl?.contains(event.target)) open = false;
 	}}
 />
 
 <div class="relative flex flex-row justify-center items-start">
-	<div class="relative w-[7%] mt-[1.2rem]">
+	<div bind:this={translationControl} class="relative w-[7%] mt-[1.2rem]">
 		<!-- currently selected translation -->
 		<div
 			role="button"
@@ -124,8 +135,15 @@
 				{#each translations as translation (translation)}
 					<button
 						onclick={() => {
-							selectedTranslation = translation;
 							open = false;
+							if (selectedTranslation === translation) return;
+							const refresh = loading || viewingSearchResults.value;
+							selectedTranslation = translation;
+							error = '';
+							if (refresh) {
+								cancelSearch();
+								void updateSearchResults();
+							}
 						}}
 						class="cursor-pointer flex flex-col justify-center items-center h-[2.48rem] w-full border-b border-b-border_accent hover:bg-[#444444]"
 					>
@@ -138,6 +156,9 @@
 
 	<input
 		bind:value={searchQuery.value}
+		oninput={(event) => {
+			if (!event.currentTarget.value.trim()) clearResults();
+		}}
 		disabled={loading}
 		onkeydown={({ key, isComposing }) => {
 			if (key === 'Enter' && !isComposing) void updateSearchResults();
