@@ -13,10 +13,6 @@ async function openAuth(page: Page, path: string) {
 	};
 }
 
-function knownRegression() {
-	test.fail(process.env.AUTH_STRICT !== '1', 'Known authentication regression from TEST_PLAN.md');
-}
-
 test('validates registration fields and the minimum password length (AUTH-01)', async ({
 	page
 }) => {
@@ -60,8 +56,6 @@ for (const path of ['/login', '/register']) {
 		});
 		await submit.click();
 		await rejected;
-
-		knownRegression();
 		await expect.soft(submit).toBeEnabled();
 		await expect.soft(page.getByRole('status')).toBeHidden();
 	});
@@ -92,22 +86,18 @@ test('a rejected Google exchange stays on the sign-in page (AUTH-03)', async ({
 	baseURL
 }) => {
 	await openAuth(page, '/login');
-	await page
-		.context()
-		.route('https://accounts.google.com/**', (route) =>
-			route.fulfill({
-				status: 302,
-				headers: { location: baseURL + '/register/callback?code=fixture' }
-			})
-		);
+	await page.context().route('https://accounts.google.com/**', (route) =>
+		route.fulfill({
+			status: 302,
+			headers: { location: baseURL + '/register/callback?code=fixture' }
+		})
+	);
 	await page.route('**/api/auth/token', (route) =>
 		route.fulfill({ status: 400, json: { message: 'Invalid grant' } })
 	);
 	const exchange = page.waitForResponse((response) => response.url().endsWith('/api/auth/token'));
 	await page.getByRole('button', { name: /Continue with Google/i }).click();
 	expect((await exchange).status()).toBe(400);
-
-	knownRegression();
 	await expect.soft(page.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
 	await expect.soft(page).toHaveURL(/\/login$/);
 });

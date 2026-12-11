@@ -65,7 +65,9 @@
 		class="flex justify-center items-center mt-[-0.2rem] mb-3 bg-[#d3413f2e] border-solid border-1 rounded-[0.2rem] border-action_btn_border"
 	>
 		<div class="flex flex-col w-[90%] py-2 gap-1">
-			<p class="h-4 text-[0.8rem] text-accent_btn font-bold font-serif">File could not be read</p>
+			<p role="alert" class="h-4 text-[0.8rem] text-accent_btn font-bold font-serif">
+				File could not be read
+			</p>
 			<p class="pt-1 text-[0.7rem] text-accent_btn font-serif font-thin">{uploadError}</p>
 		</div>
 	</div>

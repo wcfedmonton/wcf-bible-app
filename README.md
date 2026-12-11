@@ -18,10 +18,6 @@ The WCF Bible App is a SvelteKit web application built for Winners Campus Fellow
 - Keyboard navigation — arrow keys bound to navigation actions
 - Secure authentication via AWS Cognito
 
-### Coming Soon
-
-- Verse set delivery via email
-
 ## Tech Stack
 
 | Layer          | Technology                                         |
