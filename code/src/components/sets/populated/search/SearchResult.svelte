@@ -9,8 +9,8 @@
 	const { searchResult, index }: { searchResult: Verse; index: number } = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
+	const addState = getContext<{ pending: boolean; error: string }>('addVerseState');
 	const searchResults = getContext<ContextValue<VerseSet[]>>('searchResults');
 	const showBottomBorder = $derived(index < searchResults.value.length - 1);
 
@@ -40,21 +40,34 @@
 		<Button
 			icon={add}
 			prompt="Add"
+			disabledCondition={addState.pending}
 			eventHandler={async () => {
-				// reassign the context object, so it tracks the new values
+				const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
+				if (addState.pending || !set || searchResult.verseSetId !== set.id) return;
 
-				const index = verseSets.value.findIndex((set) => set.id === selectedVerseSetId.value);
-				const verseToAdd = new Verse(searchResult);
-				verseSets.value[index] = new VerseSet(
-					verseSets.value[index].id,
-					verseSets.value[index].name,
-					getDate(),
-					[...verseSets.value[index].verses, new Verse(searchResult)]
-				);
+				addState.pending = true;
+				addState.error = '';
+				try {
+					const verseToAdd = new Verse({
+						...searchResult,
+						orderId: Math.max(0, ...set.verses.map((entry) => entry.orderId)) + 1
+					});
+					if (!(await verseToAdd.saveVerse()).ok) throw new Error('Verse write failed');
 
-				await verseToAdd.saveVerse();
-				await selectedVerseSet.value.saveVerseSet();
-				selectedVerseSet.value.verses.push(verseToAdd);
+					const index = verseSets.value.findIndex((entry) => entry.id === set.id);
+					const current = verseSets.value[index];
+					if (!current) return;
+					const replacement = new VerseSet(current.id, current.name, getDate(), [
+						...current.verses,
+						verseToAdd
+					]);
+					verseSets.value[index] = replacement;
+					await replacement.saveVerseSet();
+				} catch {
+					addState.error = 'Could not add the verse. Try again.';
+				} finally {
+					addState.pending = false;
+				}
 			}}
 		/>
 	</div>

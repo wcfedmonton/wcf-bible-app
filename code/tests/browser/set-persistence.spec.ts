@@ -2,6 +2,39 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
 
+test('deleting one saved copy leaves the other copy after reload', async ({ page }) => {
+	const { readSets } = await openEditor(page);
+	const reference = 'John 3:16';
+	await page.route('**/api/verses?*', (route) =>
+		route.fulfill({ json: { verses: [{ id: 16, text: 'Duplicate verse fixture' }], numVerses: 1 } })
+	);
+	const field = page.getByRole('textbox');
+	await field.fill(reference);
+	await field.press('Enter');
+
+	const add = page.getByRole('button', { name: 'Add', exact: true });
+	const copies = page.locator('.grid').filter({ hasText: `${reference} (NIV)` });
+	await add.click();
+	await expect(copies).toHaveCount(1);
+	await add.click();
+	await expect(copies).toHaveCount(2);
+
+	const storedCopies = (await readSets())[0].verses.filter(
+		(verse) => verse.verseReference === reference
+	);
+	expect(storedCopies).toHaveLength(2);
+	expect(storedCopies[1].orderId).not.toBe(storedCopies[0].orderId);
+
+	await copies.first().getByRole('button', { name: 'verse set action' }).last().click();
+	await expect(copies).toHaveCount(1);
+	await page.reload();
+	await expect(copies).toHaveCount(1);
+	const remaining = (await readSets())[0].verses.filter(
+		(verse) => verse.verseReference === reference
+	);
+	expect(remaining.map((verse) => verse.orderId)).toEqual([storedCopies[1].orderId]);
+});
+
 function knownRegression() {
 	test.fail(
 		process.env.PERSISTENCE_STRICT !== '1',

@@ -118,15 +118,16 @@
 	 * @returns {void}
 	 */
 	async function deleteVerse() {
-		await verse.deleteFromSet();
+		if (!(await verse.deleteFromSet()).ok) return;
 
-		const i = verseSets.value.findIndex((set) => set.id === selectedVerseSetId.value);
+		const i = verseSets.value.findIndex((set) => set.id === verse.verseSetId);
 		const currentSet = verseSets.value[i];
+		if (!currentSet) return;
 		verseSets.value[i] = new VerseSet(
 			currentSet.id,
 			currentSet.name,
 			currentSet.lastEdited,
-			currentSet.verses.filter((v) => v.orderId != verse.orderId)
+			currentSet.verses.filter((v) => v.orderId !== verse.orderId)
 		);
 	}
 

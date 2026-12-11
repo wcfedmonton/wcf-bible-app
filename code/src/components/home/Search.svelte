@@ -176,15 +176,21 @@
 		dialog.showModal();
 		input.focus();
 	}}
-	class="mr-4 flex h-9 w-[min(20.7rem,calc(100%-5.25rem))] cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] px-3 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
+	class="mr-4 flex h-9 w-[min(20.7rem,calc(100%-5.25rem))] cursor-pointer items-center gap-2 self-center rounded-sm border border-border_accent bg-[#1a1a1a] pr-3 pl-1.5 text-left text-sm text-light_grey hover:border-accent_btn_hover focus-visible:outline-2 focus-visible:outline-offset-2"
 >
 	{@render searchIcon()}
-	<span class="truncate">Search by verse or phrase...</span>
+	<span class="truncate font-light">Search by verse or phrase...</span>
 </button>
 
 <dialog
 	bind:this={dialog}
 	aria-label="Verse search"
+	onpointerdown={(event) => {
+		if (!opening && event.target === dialog) {
+			event.preventDefault();
+			closeSearch();
+		}
+	}}
 	oncancel={(event) => {
 		event.preventDefault();
 		if (!opening) closeSearch();
@@ -195,7 +201,7 @@
 		<header class="shrink-0">
 			<div
 				class={[
-					'flex h-9 items-center gap-2 rounded-t-sm border border-border_accent bg-[#1a1a1a] pr-1 pl-3 text-light_grey focus-within:border-[#e05250]',
+					'flex h-9 items-center gap-2 rounded-t-sm border border-border_accent bg-[#1a1a1a] pr-1 pl-1.5 text-light_grey focus-within:border-[#e05250]',
 					!query.trim() && 'rounded-b-sm'
 				]}
 			>
@@ -210,22 +216,34 @@
 					aria-label="Search by verse or phrase"
 					placeholder="Search by verse or phrase..."
 					autocomplete="off"
-					class="h-full min-w-0 flex-1 text-sm text-[#eee8e8] outline-none [&::-webkit-search-cancel-button]:hidden"
+					class="h-full min-w-0 flex-1 text-sm text-[#eee8e8] outline-none placeholder:font-light [&::-webkit-search-cancel-button]:hidden"
 				/>
-				<button
-					type="button"
-					aria-label="Close search"
-					disabled={opening}
-					onclick={closeSearch}
-					class="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-xl leading-none hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50"
-					><span aria-hidden="true">×</span></button
-				>
+				{#if query.trim()}
+					<button
+						type="button"
+						aria-label="Close search"
+						disabled={opening}
+						onclick={closeSearch}
+						class="grid size-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-white/10 focus-visible:outline-2 disabled:opacity-50"
+						><svg
+							aria-hidden="true"
+							class="size-4"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+						>
+							<path d="m6 6 12 12M18 6 6 18" />
+						</svg></button
+					>
+				{/if}
 			</div>
 		</header>
 
 		{#if query.trim()}
 			<div
-				class="min-h-0 overflow-y-auto overscroll-contain rounded-b-sm border border-t-0 border-border_accent bg-[#1a1a1a] px-3 shadow-lg"
+				class="min-h-0 overflow-y-auto overscroll-contain scrollbar-black rounded-b-sm border border-t-0 border-border_accent bg-[#1a1a1a] px-3 shadow-lg"
 			>
 				{#if error}
 					<p role="alert" class="py-2 text-sm text-[#ffa4a2]">{error}</p>
