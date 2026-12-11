@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 
 import crypto from 'crypto';
+import { observe } from '$lib/server/observability';
 import {
 	USER_POOL_ID,
 	_AWS_ACCESS_KEY,
@@ -64,7 +65,7 @@ export async function register({
 		]
 	});
 
-	await client.send(signUpCommand);
+	await observe('Cognito SignUp', () => client.send(signUpCommand));
 	return getTokens(email, password);
 }
 
@@ -99,7 +100,9 @@ export async function getTokens(email: string, password: string) {
 		ClientId: USER_POOL_CLIENT_ID
 	});
 
-	const { AuthenticationResult } = await client.send(signInCommand)!;
+	const { AuthenticationResult } = await observe('Cognito InitiateAuth', () =>
+		client.send(signInCommand)
+	);
 	const { AccessToken, RefreshToken, IdToken } = AuthenticationResult!;
 
 	return { AccessToken, RefreshToken, IdToken };
@@ -127,7 +130,9 @@ export async function refreshTokens(refreshToken: string) {
 			ClientSecret: USER_POOL_CLIENT_SECRET
 		});
 
-		const { AuthenticationResult } = await client.send(command);
+		const { AuthenticationResult } = await observe('Cognito GetTokensFromRefreshToken', () =>
+			client.send(command)
+		);
 		const { AccessToken, RefreshToken, IdToken } = AuthenticationResult!;
 
 		return { AccessToken: AccessToken!, RefreshToken: RefreshToken!, IdToken: IdToken! };
@@ -191,7 +196,9 @@ export async function googleAuthenticate(fullName: string, email: string) {
 			}
 		});
 
-		const { AuthenticationResult } = (await client.send(command))!;
+		const { AuthenticationResult } = await observe('Cognito AdminInitiateAuth', () =>
+			client.send(command)
+		);
 		const { AccessToken, RefreshToken, IdToken } = AuthenticationResult!;
 
 		return { AccessToken, RefreshToken, IdToken };

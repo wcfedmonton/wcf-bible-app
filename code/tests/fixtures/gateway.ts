@@ -3,6 +3,7 @@ import type { Verse, VerseSet } from '../../src/lib/utils';
 
 type Fixture = {
 	sets: VerseSet[];
+	failRead?: boolean;
 	failCreateWith?: number;
 	failVerseWriteAt?: number;
 	writes: number;
@@ -23,6 +24,11 @@ export function createGatewayFixture() {
 
 		const [, , , resource, id, child] = (request.url ?? '').split('/');
 		if (resource === 'users' && child === 'sets' && request.method === 'GET') {
+			if (users.get(id)?.failRead) {
+				response.writeHead(503, { 'Content-Type': 'text/plain' });
+				response.end('Fixture gateway unavailable');
+				return;
+			}
 			const defaultSets = [
 				{ id: 'test-set', name: 'Fixture set', lastEdited: 'Dec 10, 2026', verses: [] }
 			];

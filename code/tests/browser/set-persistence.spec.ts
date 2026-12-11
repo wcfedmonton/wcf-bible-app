@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
 
@@ -7,6 +8,27 @@ function knownRegression() {
 		'Known verse-set persistence regression from TEST_PLAN.md'
 	);
 }
+
+test('verse-set gateway failures return an error and a request ID', async ({ page, request }) => {
+	await openEditor(page, { failCreateWith: 500 });
+	const response = await page.request.post('/api/sets', {
+		data: { item: { id: randomUUID(), name: 'Failed set' } }
+	});
+	expect(response.status()).toBe(500);
+	expect(response.headers()['x-request-id']).toMatch(/^[a-f\d-]{36}$/);
+
+	const userId = randomUUID();
+	const fixture = await request.post(`/__test/gateway/fixture/${userId}`, {
+		data: { sets: [], failRead: true }
+	});
+	expect(fixture.ok()).toBe(true);
+	const failedRead = await page.request.get(`/api/users/${userId}/sets`, {
+		headers: { Accept: 'application/json' }
+	});
+	expect(failedRead.status()).toBe(502);
+	expect(await failedRead.json()).toEqual({ message: 'Verse sets are temporarily unavailable.' });
+	expect(failedRead.headers()['x-request-id']).toMatch(/^[a-f\d-]{36}$/);
+});
 
 test('a successful set creation persists across reload (SET-01)', async ({ page }) => {
 	const { readSets } = await openEditor(page);

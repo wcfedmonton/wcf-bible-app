@@ -6,6 +6,7 @@ import {
 	isBibleTranslation
 } from '$lib/server/bible';
 import { parseQuery } from '$lib/shared/format';
+import { logEvent } from '$lib/server/observability';
 
 export const GET: RequestHandler = async ({ url }) => {
 	const query = url.searchParams.get('query');
@@ -41,6 +42,11 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 	} catch (error) {
 		if (!(error instanceof BibleProviderError)) throw error;
+		logEvent('warn', 'bible.provider_unavailable', {
+			translation,
+			upstreamStatus: error.upstreamStatus,
+			retryAfter: error.retryAfter
+		});
 		if (error instanceof BibleEditionUnavailableError) {
 			return json(
 				{ code: 'BIBLE_EDITION_UNAVAILABLE', message: error.message },

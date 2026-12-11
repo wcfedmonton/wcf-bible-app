@@ -1,3 +1,5 @@
+import { errorDetails, logEvent, observe } from './observability';
+
 export class BibleProviderError extends Error {
 	constructor(
 		message: string,
@@ -65,7 +67,9 @@ export function createBibleHttpClient<T>(
 			checkCooldown();
 			let response: Response;
 			try {
-				response = await fetch(url, { headers, signal: AbortSignal.timeout(4_000) });
+				response = await observe(`GET ${new URL(url).hostname}`, () =>
+					fetch(url, { headers, signal: AbortSignal.timeout(4_000) })
+				);
 			} catch {
 				throw new BibleProviderError('Provider request failed');
 			}
@@ -84,6 +88,11 @@ export function createBibleHttpClient<T>(
 				return { data: decode(await response.json(), url), expiresAt };
 			} catch (error) {
 				if (error instanceof BibleEditionUnavailableError) throw error;
+				logEvent('warn', 'bible.response.invalid', {
+					provider: new URL(url).hostname,
+					status: response.status,
+					...errorDetails(error)
+				});
 				throw new BibleProviderError('Provider returned an invalid response', response.status);
 			}
 		} finally {

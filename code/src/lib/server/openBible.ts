@@ -4,6 +4,7 @@ import usfm from '$lib/shared/USFM.json';
 import type { OSISReference } from '$lib/shared/format';
 import translations from '$lib/shared/OpenBibleTranslations.json';
 import { BibleProviderError, createBibleHttpClient } from './bibleHttp';
+import { logEvent } from './observability';
 
 const aoChapter = z.object({
 	translation: z.object({ id: z.string() }),
@@ -75,7 +76,7 @@ export async function getOpenBibleChapter(
 			if (verses.length) return { verses, expiresAt };
 		} catch (error) {
 			if (!(error instanceof BibleProviderError)) throw error;
-			console.warn('AO Lab chapter lookup failed', {
+			logEvent('warn', 'ao_lab.chapter.failed', {
 				translation,
 				book,
 				chapter: osis.chapter,

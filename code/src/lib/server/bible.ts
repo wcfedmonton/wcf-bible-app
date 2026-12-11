@@ -7,6 +7,7 @@ import {
 	createBibleHttpClient
 } from './bibleHttp';
 import { getOpenBibleChapter, isOpenBibleTranslation } from './openBible';
+import { logEvent } from './observability';
 
 import YVTranslationsMap from '../shared/YVTranslations.json' with { type: 'json' };
 import APIBibleTranslationsMap from '../shared/APIBibleTranslations.json' with { type: 'json' };
@@ -163,7 +164,7 @@ async function queryYVP(
 	}
 
 	if (Object.keys(failures).length || !verses.length) {
-		console.warn('YouVersion passage lookup incomplete', {
+		logEvent('warn', 'youversion.passage.incomplete', {
 			translation,
 			book: osis.book,
 			chapter: osis.chapter,
@@ -219,7 +220,7 @@ async function queryAPIBible(osis: OSISReference, translation: BibleTranslation)
 			error instanceof BibleProviderError
 				? error
 				: new BibleProviderError('Invalid API.Bible passage', upstreamStatus);
-		console.warn('API.Bible passage lookup failed', {
+		logEvent('warn', 'api_bible.passage.failed', {
 			translation,
 			book: osis.book,
 			chapter: osis.chapter,

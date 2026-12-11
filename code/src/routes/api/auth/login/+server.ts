@@ -17,6 +17,7 @@ export async function POST({ request, cookies }) {
 				headers: { 'Content-Type': 'application/json' }
 			});
 		}
+		throw error;
 	}
 
 	return new Response(JSON.stringify({ message: 'User succesfully signed in.' }), {

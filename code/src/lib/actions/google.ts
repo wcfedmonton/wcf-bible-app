@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import { observe } from '$lib/server/observability';
 
 import { GOOGLE_CLIENT_SECRET } from '$env/static/private';
 import { PUBLIC_GOOGLE_CLIENT_ID, PUBLIC_DOMAIN } from '$env/static/public';
@@ -27,7 +28,7 @@ async function getIdToken(authCode: string) {
 	const oauth2Client = getOauth2Client();
 	const {
 		tokens: { id_token }
-	} = await oauth2Client.getToken(authCode);
+	} = await observe('Google OAuth token exchange', () => oauth2Client.getToken(authCode));
 
 	return id_token;
 }
@@ -47,10 +48,9 @@ export async function getUserInfo(authCode: string) {
 	const client = getOauth2Client();
 
 	const ticket = (
-		await client.verifyIdToken({
-			idToken,
-			audience: PUBLIC_GOOGLE_CLIENT_ID
-		})
+		await observe('Google OAuth ID token verification', () =>
+			client.verifyIdToken({ idToken, audience: PUBLIC_GOOGLE_CLIENT_ID })
+		)
 	).getPayload()!;
 
 	const { given_name, family_name, email } = ticket;

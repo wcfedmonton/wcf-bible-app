@@ -101,12 +101,11 @@ test('an empty chapter result preserves the active passage coherently (BIBLE-02)
 	await searchButton(page).click();
 	await control(page).fill('Genesis 1:1');
 	await expect(page.getByText('No results found.', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Clear search' }).click();
-	await expect(control(page)).toBeEmpty();
-	await expect(control(page)).toBeFocused();
-	await expect(page.getByText('No results found.', { exact: true })).toBeHidden();
-	await control(page).press('Escape');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('button')).toHaveCount(1);
+	await dialog.getByRole('button', { name: 'Close search' }).click();
 	await expect(page.getByRole('dialog')).toBeHidden();
+	await expect(searchButton(page)).toBeFocused();
 	await expect(heading(page, 'John 1:1')).toBeVisible();
 	await page.getByRole('button', { name: 'next', exact: true }).click();
 
@@ -187,4 +186,26 @@ test('public lookup controls fit on a narrow viewport (UI-01)', async ({ page })
 	await expect(suggestion).toBeInViewport();
 	await suggestion.click();
 	await expect(heading(page, 'Genesis 1:1')).toBeInViewport();
+});
+
+test('search results drop down directly beneath the corner search bar', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openHome(page);
+	const trigger = searchButton(page);
+	const triggerBounds = (await trigger.boundingBox())!;
+	expect(triggerBounds.width).toBeCloseTo(331.2, 1);
+	expect(triggerBounds.x + triggerBounds.width).toBeGreaterThan(1248);
+
+	await trigger.click();
+	const dialog = page.getByRole('dialog', { name: 'Verse search' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByLabel('Translation')).toHaveCount(0);
+	const dialogBounds = (await dialog.boundingBox())!;
+	expect(dialogBounds).toEqual(triggerBounds);
+	await expect(control(page)).toBeFocused();
+	await control(page).fill('Genesis 1:1');
+	const results = dialog.getByRole('list');
+	await expect(results.getByRole('button', { name: 'Genesis 1:1', exact: true })).toBeVisible();
+	const resultsBounds = (await results.boundingBox())!;
+	expect(resultsBounds.y).toBe(triggerBounds.y + triggerBounds.height);
 });
