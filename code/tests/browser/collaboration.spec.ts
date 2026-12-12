@@ -57,7 +57,10 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 	const otherContext = await browser.newContext({ baseURL });
 	try {
 		await start();
-		const { readSets, user } = await openEditor(page);
+		const { readSets, user } = await openEditor(page, {
+			email: 'owner@example.com',
+			emailVerified: true
+		});
 		const readDrafts = async () => {
 			const response = await page.request.get(`http://127.0.0.1:${port}/drafts`, {
 				headers: { Authorization: 'Bearer local-browser-fixture', 'X-Local-Draft-Owner': user }
@@ -65,9 +68,11 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 			expect(response.ok()).toBe(true);
 			return response.json();
 		};
-		const cookies = await page.context().cookies();
+		const other = await otherContext.newPage();
+		await openEditor(other, { email: 'editor@example.com', emailVerified: true });
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
-		await page.getByRole('button', { name: 'Create shared draft', exact: true }).click();
+		await page.getByLabel('Email address').fill(' EDITOR@EXAMPLE.COM ');
+		await page.getByRole('button', { name: 'Add editor', exact: true }).click();
 		await expect(page.getByRole('status')).toContainText('1 editing');
 		await expect(references(page)).toHaveText([
 			'John 3:1 (NIV)',
@@ -75,14 +80,28 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 			'John 3:4 (NIV)'
 		]);
 		const createdAt = (await readDrafts())[0].lastEdited;
-
-		await otherContext.addCookies(cookies);
-		const other = await otherContext.newPage();
 		await other.goto('/verse-sets');
 		await expect(other.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
 		await other.getByRole('button', { name: /Persistence fixture set.*Shared draft/ }).click();
 		await expect(page.getByRole('status')).toContainText('2 editing');
 		await expect(other.getByRole('status')).toContainText('2 editing');
+		const [{ id }] = await readDrafts();
+		const origin = { Origin: baseURL! };
+		expect(
+			(await other.request.delete(`/api/local-drafts/${id}`, { headers: origin })).status()
+		).toBe(403);
+		expect(
+			(
+				await other.request.delete(`/api/local-drafts/${id}/access`, {
+					headers: origin,
+					data: { email: 'editor@example.com' }
+				})
+			).status()
+		).toBe(403);
+		await other.getByRole('button', { name: 'Share', exact: true }).click();
+		await expect(other.getByText('editor@example.com', { exact: true })).toBeVisible();
+		await expect(other.getByRole('button', { name: 'Add editor' })).toHaveCount(0);
+		await other.getByRole('button', { name: 'Close menu' }).click();
 
 		await page.getByRole('button', { name: 'verse set action', exact: true }).nth(1).click();
 		await expect(references(other)).toHaveText([
@@ -113,6 +132,37 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 
 		await expect.poll(async () => (await readDrafts())[0]?.name).toBe('Sunday draft');
 		expect((await readDrafts())[0].lastEdited).not.toBe(createdAt);
+		await expect
+			.poll(() =>
+				other.evaluate(async () => {
+					const cached = await caches.match('/verse-sets?offline-shell=1');
+					return Boolean(cached && navigator.serviceWorker.controller);
+				})
+			)
+			.toBe(true);
+		await otherContext.setOffline(true);
+		await other.reload();
+		await expect(other.getByRole('status')).toContainText('Offline');
+		await expect(references(other)).toHaveText([
+			'John 3:3 (NIV)',
+			'John 3:1 (NIV)',
+			'John 3:16 (NIV)'
+		]);
+		await other.getByRole('button', { name: 'verse set action', exact: true }).nth(1).click();
+		await expect(other.getByRole('status')).toContainText('Edits saved on this device');
+		await other.reload();
+		await expect(references(other)).toHaveText([
+			'John 3:1 (NIV)',
+			'John 3:3 (NIV)',
+			'John 3:16 (NIV)'
+		]);
+		await otherContext.setOffline(false);
+		await expect(references(page)).toHaveText([
+			'John 3:1 (NIV)',
+			'John 3:3 (NIV)',
+			'John 3:16 (NIV)'
+		]);
+		await expect(other.getByRole('status')).toContainText('2 editing');
 		await other.close();
 		await page.goto('about:blank');
 		await stop();
@@ -123,10 +173,27 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 		await fresh.getByRole('button', { name: /Sunday draft.*Shared draft/ }).click();
 		await expect(fresh.getByRole('status')).toContainText('1 editing');
 		await expect(references(fresh)).toHaveText([
-			'John 3:3 (NIV)',
 			'John 3:1 (NIV)',
+			'John 3:3 (NIV)',
 			'John 3:16 (NIV)'
 		]);
+		await page.goto('/verse-sets');
+		await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await page.getByRole('button', { name: /Sunday draft.*Shared draft/ }).click();
+		await expect(page.getByRole('status')).toContainText('2 editing');
+		await page.getByRole('button', { name: 'Share', exact: true }).click();
+		await page.getByRole('button', { name: 'Remove editor@example.com' }).click();
+		await expect(fresh.getByText('Shared draft', { exact: true })).toHaveCount(0);
+		expect((await fresh.request.get(`/api/local-drafts/${id}/ticket`)).status()).toBe(403);
+		await page.getByRole('button', { name: 'Close menu' }).click();
+
+		const shared = page.getByRole('button', { name: /Sunday draft.*Shared draft/ });
+		await shared.getByRole('button', { name: 'show more options' }).click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await page.getByRole('button', { name: 'Delete set', exact: true }).click();
+		await expect(shared).toHaveCount(0);
+		expect(await readDrafts()).toHaveLength(0);
+		expect(await readSets()).toHaveLength(1);
 	} finally {
 		await otherContext.close();
 		await stop();

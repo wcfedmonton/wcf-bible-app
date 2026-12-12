@@ -6,19 +6,29 @@
 	import ImportSet from '../../components/sets/populated/modal/ImportSet.svelte';
 	import ExportSet from '../../components/sets/populated/modal/ExportSet.svelte';
 	import ShareSet from '../../components/sets/populated/modal/ShareSet.svelte';
+	import Modal from '../../components/sets/populated/modal/Modal.svelte';
+	import FooterButton from '../../components/sets/populated/modal/Button.svelte';
 
-	import { setContext, untrack } from 'svelte';
+	import { onMount, setContext, tick, untrack } from 'svelte';
 	import { Verse } from '$lib/Verse.js';
 	import { VerseSet } from '$lib/VerseSet.js';
 	import type { SetMutationState } from '$lib/setMutations';
 	import { DraftEditor, draftEditorContext } from '$lib/collaboration/editor.svelte';
 	import type { LocalDraft } from '$lib/collaboration/localDraft';
+	import {
+		localAccountKey,
+		selectedDraftKey,
+		readCachedDrafts,
+		forgetDraft
+	} from '$lib/collaboration/offlineDrafts';
+	import { prepareOfflineShell } from '$lib/collaboration/offlineShell';
 
 	const { data } = $props();
 	const sets: VerseSet[] = [];
 	const collaboration = untrack(() => data.collaboration);
 	const drafts = new DraftEditor();
 	setContext(draftEditorContext, drafts);
+	let account = $state('');
 
 	// initialize data classes so that user's updates can persist
 	untrack(() => data.data).forEach((set) => {
@@ -62,16 +72,93 @@
 	let showImportModal = $state(false);
 	let showExportModal = $state(false);
 	let shareSource = $state<VerseSet>();
+	let shareTrigger: HTMLElement | undefined;
+	let deleting = $state<VerseSet>();
+	let deletePending = $state(false);
+	let deleteError = $state('');
+	setContext('confirmDraftDeletion', (set: VerseSet) => {
+		if (!drafts.isOwner(set.id)) return;
+		deleting = set;
+		deleteError = '';
+	});
+
+	onMount(() => {
+		if (!collaboration) return;
+		account = collaboration.account || localStorage.getItem(localAccountKey) || '';
+		if (!account) return;
+		if (!collaboration.offlineShell) {
+			localStorage.setItem(localAccountKey, account);
+			void prepareOfflineShell().catch(() => {});
+		}
+		const owner = account;
+		const restoreSelection = () => {
+			const id = localStorage.getItem(selectedDraftKey(owner));
+			if (id && drafts.isDraft(id)) selectedVerseSetId.value = id;
+		};
+		if (!collaboration.unavailable) restoreSelection();
+		void readCachedDrafts(owner)
+			.then((records) => {
+				if (collaboration.unavailable) {
+					for (const { draft } of records) {
+						if (!drafts.isDraft(draft.id)) verseSets.value.push(drafts.register(draft));
+					}
+					restoreSelection();
+				} else {
+					for (const { draft } of records) {
+						if (!drafts.isDraft(draft.id)) void forgetDraft(owner, draft.id).catch(() => {});
+					}
+				}
+			})
+			.catch(() => {});
+	});
 
 	$effect(() => {
 		const id = selectedVerseSetId.value;
-		if (!collaboration || !drafts.isDraft(id)) return;
+		if (!collaboration || !account) return;
+		if (!drafts.isDraft(id)) {
+			if (id) localStorage.removeItem(selectedDraftKey(account));
+			return;
+		}
+		localStorage.setItem(selectedDraftKey(account), id);
 		return untrack(() =>
-			drafts.connect(id, collaboration.url, (set) => {
-				verseSets.value = verseSets.value.map((entry) => (entry.id === id ? set : entry));
-			})
+			drafts.connect(
+				id,
+				collaboration.url,
+				account,
+				(set) => {
+					verseSets.value = verseSets.value.map((entry) => (entry.id === id ? set : entry));
+				},
+				() => removeDraft(id)
+			)
 		);
 	});
+
+	function removeDraft(id: string) {
+		if (selectedVerseSetId.value === id) {
+			selectedVerseSetId.value = verseSets.value.find((set) => set.id !== id)?.id ?? '';
+			localStorage.removeItem(selectedDraftKey(account));
+		}
+		drafts.forget(id, account);
+		verseSets.value = verseSets.value.filter((set) => set.id !== id);
+		if (shareSource?.id === id) shareSource = undefined;
+	}
+
+	async function deleteDraft() {
+		if (!deleting || deletePending) return;
+		const id = deleting.id;
+		deletePending = true;
+		deleteError = '';
+		try {
+			const response = await fetch(`/api/local-drafts/${id}`, { method: 'DELETE' });
+			if (!response.ok && response.status !== 404) throw new Error('Delete failed.');
+			removeDraft(id);
+			deleting = undefined;
+		} catch {
+			deleteError = 'Could not delete the shared draft. Try again.';
+		} finally {
+			deletePending = false;
+		}
+	}
 
 	function selectDraft(draft: LocalDraft) {
 		const set = drafts.register(draft);
@@ -82,7 +169,20 @@
 		viewingSearchResults.value = false;
 		shareSource = undefined;
 	}
+
+	async function closeShare() {
+		shareSource = undefined;
+		await tick();
+		shareTrigger?.focus();
+	}
 </script>
+
+<svelte:window
+	onstorage={(event) => {
+		if (event.key === localAccountKey && account && event.newValue !== account)
+			location.assign('/login');
+	}}
+/>
 
 <div class="relative">
 	{#if setWrite.error}<p
@@ -101,8 +201,9 @@
 			<Populated
 				bind:showExportModal
 				onShare={collaboration && !collaboration.unavailable
-					? (set) => {
+					? (set, trigger) => {
 							shareSource = set;
+							shareTrigger = trigger;
 						}
 					: undefined}
 			/>
@@ -120,8 +221,30 @@
 	{#if shareSource}
 		<ShareSet
 			source={shareSource}
-			onClose={() => (shareSource = undefined)}
+			shared={drafts.isDraft(shareSource.id)}
+			owner={!drafts.isDraft(shareSource.id) || drafts.isOwner(shareSource.id)}
+			onClose={closeShare}
 			onCreate={selectDraft}
 		/>
+	{/if}
+
+	{#if deleting}
+		<Modal
+			modalTitle="Delete Verse Set"
+			bind:showModal={
+				() => true,
+				(open) => {
+					if (!open && !deletePending) deleting = undefined;
+				}
+			}
+		>
+			<p>Delete {deleting.name}? Collaborators will lose access to this draft.</p>
+			{#if deleteError}<p role="alert" class="text-error_red">{deleteError}</p>{/if}
+			<FooterButton
+				action="Delete set"
+				disabledCondition={deletePending}
+				eventHandler={deleteDraft}
+			/>
+		</Modal>
 	{/if}
 </div>

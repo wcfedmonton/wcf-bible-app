@@ -4,6 +4,7 @@ import { fetchVerse } from '$lib/bible/chapterServices';
 import { Verse } from '$lib/Verse';
 import { VerseSet } from '$lib/VerseSet';
 import type { LocalDraft } from './localDraft';
+import { readCachedDraft, saveCachedDraft, forgetDraft } from './offlineDrafts';
 import { VerseDraft, type DraftVerse } from './verseDraft';
 
 export const draftEditorContext = Symbol('draftEditor');
@@ -22,6 +23,8 @@ export class DraftEditor {
 	private active: { id: string; draft: VerseDraft } | undefined;
 	private connected = $state(false);
 	private sessionId = $state('');
+	private loaded = $state(false);
+	private backup = $state(false);
 	status = $state('');
 
 	register(draft: LocalDraft) {
@@ -34,37 +37,61 @@ export class DraftEditor {
 	}
 
 	canEdit(id: string) {
+		return this.sessionId === id && (this.connected || (this.loaded && this.backup));
+	}
+
+	isOwner(id: string) {
+		return this.rooms[id]?.role === 'owner';
+	}
+
+	canSearch(id: string) {
 		return this.sessionId === id && this.connected;
 	}
 
-	connect(id: string, url: string, render: (set: VerseSet) => void) {
+	forget(id: string, account: string) {
+		delete this.rooms[id];
+		void forgetDraft(account, id).catch(() => {});
+	}
+
+	connect(
+		id: string,
+		url: string,
+		account: string,
+		render: (set: VerseSet) => void,
+		onDenied: () => void
+	) {
 		const room = this.rooms[id];
 		if (!room) return;
 		const doc = new Y.Doc();
 		const model = new VerseDraft(doc);
 		const texts = new Map<string, string | null>();
 		const requests = new AbortController();
-		let synced = false;
 		let online = false;
 		let disposed = false;
-		let lastEdited = new Date(room.lastEdited).toDateString();
+		let pending = false;
+		let localSaved = false;
+		let revision = 0;
+		let confirmation: string | undefined;
+		let saveFailed = false;
+		let provider: HocuspocusProvider | undefined;
+		let lastEdited = room.lastEdited;
 		this.active = { id, draft: model };
 		this.sessionId = id;
 		this.status = 'Connecting…';
 
 		const refresh = () => {
-			if (disposed || !synced) return;
+			if (disposed || !this.loaded) return;
 			const rows = model.verses.map(({ id: entryId, reference, translation }, index) => {
 				const key = JSON.stringify([reference, translation]);
-				if (!texts.has(key)) {
+				if (this.connected && !texts.has(key)) {
 					texts.set(key, null);
 					void fetchVerse(reference, translation, requests.signal)
-						.then((verse) => {
+						.then((verse) =>
 							texts.set(
 								key,
 								verse?.translation === translation ? verse.text : 'Verse text unavailable.'
-							);
-						})
+							)
+						)
 						.catch(() => texts.set(key, 'Verse text unavailable.'))
 						.then(refresh);
 				}
@@ -79,64 +106,162 @@ export class DraftEditor {
 					entryId
 				);
 			});
-			render(new VerseSet(id, model.name, lastEdited, rows));
+			render(new VerseSet(id, model.name, new Date(lastEdited).toDateString(), rows));
 		};
-		let provider: HocuspocusProvider | undefined;
+
 		const updateStatus = () => {
-			if (!provider || disposed || !online || !this.connected) return;
-			const editorCount = Array.from(provider.awareness?.getStates().values() ?? []).filter(
+			if (disposed) return;
+			if (!this.connected || !online) {
+				this.status = this.loaded
+					? localSaved
+						? 'Offline · Edits saved on this device'
+						: 'Offline · Saving on this device…'
+					: 'Connecting…';
+				return;
+			}
+			const count = Array.from(provider?.awareness?.getStates().values() ?? []).filter(
 				(state) => state.editing
 			).length;
-			this.status = provider.hasUnsyncedChanges ? 'Syncing…' : `Shared · ${editorCount} editing`;
+			this.status = saveFailed
+				? 'Could not save to server'
+				: pending || provider?.hasUnsyncedChanges
+					? 'Syncing…'
+					: `Shared · ${count} editing`;
+			if (pending && !confirmation && !provider?.hasUnsyncedChanges && !saveFailed && provider) {
+				confirmation = crypto.randomUUID();
+				provider.sendStateless(`save:${confirmation}`);
+			}
 		};
-		const connection = new HocuspocusProvider({
-			url,
-			name: id,
-			document: doc,
-			token: room.token,
-			onStatus: ({ status }) => {
-				online = status === 'connected';
-				if (!online) {
-					this.connected = false;
-					this.status = synced ? 'Disconnected' : 'Connecting…';
+
+		const persist = async () => {
+			const current = revision;
+			localSaved = false;
+			updateStatus();
+			try {
+				await saveCachedDraft(
+					account,
+					{ ...room, name: model.name, lastEdited },
+					Y.encodeStateAsUpdate(doc),
+					pending
+				);
+				if (!disposed && current === revision) {
+					this.backup = true;
+					localSaved = true;
+					updateStatus();
 				}
-			},
-			onSynced: ({ state }) => {
-				this.connected = state;
-				if (state) {
-					synced = true;
+			} catch {
+				if (!disposed && current === revision && !this.connected) {
+					this.status = 'Offline · Could not save on this device';
+				}
+			}
+		};
+
+		const deny = () => {
+			if (disposed) return;
+			this.forget(id, account);
+			onDenied();
+		};
+
+		void readCachedDraft(account, id)
+			.catch(() => undefined)
+			.then((cached) => {
+				if (disposed) return;
+				if (cached) {
+					Y.applyUpdate(doc, cached.state);
+					this.loaded = this.backup = localSaved = true;
+					pending = cached.pending;
+					lastEdited = cached.draft.lastEdited;
 					refresh();
 					updateStatus();
 				}
-			},
-			onAwarenessChange: () => updateStatus(),
-			onUnsyncedChanges: () => updateStatus(),
-			onAuthenticationFailed: () => {
-				this.connected = false;
-				this.status = 'Shared draft unavailable';
-			}
-		});
-		provider = connection;
-		connection.setAwarenessField('editing', true);
-		doc.on('update', () => {
-			if (synced) lastEdited = new Date().toDateString();
-			refresh();
-		});
+
+				doc.on('update', (_update, origin) => {
+					if (!this.loaded) return;
+					revision++;
+					if (origin !== provider) {
+						pending = true;
+						saveFailed = false;
+						confirmation = undefined;
+					}
+					lastEdited = new Date().toISOString();
+					// The provider tracks this update later in the same Yjs event.
+					// Request the server save only after its unsynced counter reflects it.
+					queueMicrotask(() => {
+						if (!disposed) void persist();
+					});
+					refresh();
+				});
+
+				provider = new HocuspocusProvider({
+					url,
+					name: id,
+					document: doc,
+					token: async () => {
+						const response = await fetch(`/api/local-drafts/${id}/ticket`, {
+							cache: 'no-store',
+							signal: requests.signal
+						});
+						if (response.status === 403 || response.status === 404) deny();
+						if (!response.ok) throw new Error('Could not connect to shared draft.');
+						return (await response.json()).token;
+					},
+					onStatus: ({ status }) => {
+						online = status === 'connected';
+						if (!online) {
+							this.connected = false;
+							confirmation = undefined;
+							saveFailed = false;
+						}
+						updateStatus();
+					},
+					onSynced: ({ state }) => {
+						this.connected = state;
+						if (state) {
+							this.loaded = true;
+							refresh();
+							void persist();
+						}
+						updateStatus();
+					},
+					onAwarenessChange: updateStatus,
+					onUnsyncedChanges: updateStatus,
+					onStateless: ({ payload }) => {
+						if (payload === 'access-ended') {
+							deny();
+							return;
+						}
+						if (confirmation && payload === `saved:${confirmation}`) {
+							pending = false;
+							confirmation = undefined;
+							void persist();
+						} else if (confirmation && payload === `failed:${confirmation}`) {
+							confirmation = undefined;
+							saveFailed = true;
+						}
+						updateStatus();
+					},
+					onAuthenticationFailed: () => {
+						// A transient ticket fetch failure can be retried on reconnection.
+						this.connected = false;
+						updateStatus();
+					}
+				});
+				provider.setAwarenessField('editing', true);
+			});
 
 		return () => {
 			disposed = true;
 			requests.abort();
-			connection.destroy();
+			provider?.destroy();
 			doc.destroy();
 			this.active = undefined;
 			this.sessionId = '';
-			this.connected = false;
+			this.connected = this.loaded = this.backup = false;
 			this.status = '';
 		};
 	}
-
 	add(id: string, verse: DraftVerse) {
-		if (this.active?.id === id && this.canEdit(id)) this.active.draft.add(verse);
+		if (this.active?.id === id && this.canSearch(id)) this.active.draft.add(verse);
 	}
 
 	rename(id: string, name: string) {

@@ -2,26 +2,31 @@
 
 ## Local collaborative Verse Sets
 
-Stage 2 runs with Node 24 and two loopback processes. Set the same
+Local collaboration runs with Node 24 and two loopback processes. Set the same
 `COLLABORATION_LOCAL_SECRET` in both terminals. In the sync terminal, set
 `COLLABORATION_LOCAL_ORIGIN=http://127.0.0.1:5173` and run
 `npm run dev:collaboration`. The default sync port is 4176. Set
 `COLLABORATION_LOCAL_PORT` in both terminals to override it.
 
 Run `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort` with the normal
-app environment in the second terminal. Open Verse Sets and choose **Share**
-then **Create shared draft** on a saved set. Sign into the same account in a
-second local browser session and select the draft in the set list. The sync
+app environment in the second terminal. Open Verse Sets, select a saved set,
+and use **Share** to add an editor by email. The first grant creates a
+separate shared draft. A second account with a matching verified Cognito
+email sees it in the set list when opening or refreshing Verse Sets.
+The owner can manage access in **Share** and delete the draft from its set menu.
+The sync
 service stores binary draft state in `.collaboration.sqlite`. Set
 `COLLABORATION_LOCAL_DB` in the sync terminal to use another database file.
 
-This slice uses the local app session and is disabled in production builds.
-Sharing across accounts by verified email, offline browser storage, and
-publishing are planned for later stages.
+Collaboration is disabled in production builds. After opening a draft online,
+the browser can restore its references from IndexedDB, including across an offline
+reload. Existing references can be reordered or removed offline. New lookups
+require a connection. Verse text is fetched for display and isn't stored in the
+offline draft. Publishing remains a later stage.
 
 Set `PLAYWRIGHT_COLLABORATION=1` and run
 `npm run test:browser -- tests/browser/collaboration.spec.ts` to run the two-session
-sync and restart regression using local fixtures.
+sync, access, offline recovery, and restart regression using local fixtures.
 
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
 

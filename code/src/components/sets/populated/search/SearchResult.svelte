@@ -43,7 +43,7 @@
 			icon={add}
 			prompt="Add"
 			disabledCondition={addState.pending ||
-				(drafts.isDraft(searchResult.verseSetId) && !drafts.canEdit(searchResult.verseSetId))}
+				(drafts.isDraft(searchResult.verseSetId) && !drafts.canSearch(searchResult.verseSetId))}
 			eventHandler={async () => {
 				const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
 				if (addState.pending || !set || searchResult.verseSetId !== set.id) return;

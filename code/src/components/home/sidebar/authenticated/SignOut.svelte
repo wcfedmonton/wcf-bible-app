@@ -1,16 +1,39 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import {
+		clearDrafts,
+		localAccountKey,
+		readCachedDrafts,
+		selectedDraftKey
+	} from '$lib/collaboration/offlineDrafts';
 </script>
 
 <div class="w-full flex items-center mt-auto h-13 border-t border-t-solid border-t-border_accent">
 	<button
 		onclick={async () => {
-			await fetch('/api/auth/logout', {
+			const account = localStorage.getItem(localAccountKey);
+			if (account) {
+				const records = await readCachedDrafts(account).catch(() => []);
+				if (
+					records.some(({ pending }) => pending) &&
+					!confirm(
+						'Signing out will discard shared draft changes saved only on this device. Sign out?'
+					)
+				)
+					return;
+			}
+			const response = await fetch('/api/auth/logout', {
 				method: 'POST',
 				body: JSON.stringify({})
 			});
 
-			goto('/login');
+			if (!response.ok) return;
+			if (account) {
+				localStorage.removeItem(localAccountKey);
+				localStorage.removeItem(selectedDraftKey(account));
+				await clearDrafts().catch(() => {});
+			}
+			goto('/login', { invalidateAll: true });
 		}}
 		class="cursor-pointer pl-6 group"
 	>

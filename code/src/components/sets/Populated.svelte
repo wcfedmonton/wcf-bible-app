@@ -14,7 +14,7 @@
 		onShare
 	}: {
 		showExportModal: boolean;
-		onShare?: (set: VerseSet) => void;
+		onShare?: (set: VerseSet, trigger: HTMLElement) => void;
 	} = $props();
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');

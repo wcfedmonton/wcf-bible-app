@@ -4,7 +4,13 @@ import type { VerseSet } from '../../src/lib/utils';
 
 export async function openEditor(
 	page: Page,
-	options: { failCreateWith?: number; failVerseWriteAt?: number; enforceAccess?: boolean } = {}
+	options: {
+		failCreateWith?: number;
+		failVerseWriteAt?: number;
+		enforceAccess?: boolean;
+		email?: string;
+		emailVerified?: boolean;
+	} = {}
 ) {
 	const user = randomUUID();
 	const setId = randomUUID();
@@ -25,9 +31,14 @@ export async function openEditor(
 	});
 	expect(response.ok()).toBe(true);
 
-	const claims = Buffer.from(JSON.stringify({ sub: user, name: 'Fixture User' })).toString(
-		'base64'
-	);
+	const claims = Buffer.from(
+		JSON.stringify({
+			sub: user,
+			name: 'Fixture User',
+			email: options.email,
+			email_verified: options.emailVerified
+		})
+	).toString('base64');
 	const cookies = {
 		idToken: `fixture.${claims}.fixture`,
 		accessToken: 'fixture',

@@ -12,7 +12,7 @@
 		onShare
 	}: {
 		showExportModal: boolean;
-		onShare?: (set: VerseSet) => void;
+		onShare?: (set: VerseSet, trigger: HTMLElement) => void;
 	} = $props();
 	const drafts = getContext<DraftEditor>(draftEditorContext);
 
@@ -48,8 +48,14 @@
 		</div>
 
 		<div class="flex flex-row justify-end gap-2 h-[2.6rem]">
-			{#if onShare && selectedVerseSet && !drafts.isDraft(id.value)}
-				<Button prompt="Share" icon="" eventHandler={() => onShare?.(selectedVerseSet!)} />
+			{#if onShare && selectedVerseSet}
+				<Button
+					prompt="Share"
+					icon=""
+					disabledCondition={drafts.isDraft(id.value) && !drafts.canSearch(id.value)}
+					eventHandler={(event: MouseEvent) =>
+						onShare?.(selectedVerseSet!, event.currentTarget as HTMLElement)}
+				/>
 			{/if}
 			<Button
 				prompt="Export"

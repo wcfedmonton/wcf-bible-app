@@ -8,6 +8,7 @@
 	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
 	const setWrite = getContext<SetMutationState>('setWrite');
 	const drafts = getContext<DraftEditor>(draftEditorContext);
+	const confirmDelete = getContext<(set: VerseSet) => void>('confirmDraftDeletion');
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const lastSetToOpenEdit = getContext<ContextValue<string>>('lastSetToOpenEdit');
@@ -27,6 +28,15 @@
 			eventHandler={() => {
 				lastSetToOpenEdit.value = '';
 				setNameInputDisabled.value = false;
+			}}
+		/>
+	{/if}
+	{#if shared && drafts.isOwner(setId) && drafts.canSearch(setId)}
+		<Option
+			title="Delete"
+			eventHandler={() => {
+				lastSetToOpenEdit.value = '';
+				confirmDelete(verseSetReference.value);
 			}}
 		/>
 	{/if}

@@ -1,10 +1,10 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Server } from '@hocuspocus/server';
 import { z } from 'zod';
 import * as Y from 'yjs';
 import { VerseDraft } from '../src/lib/collaboration/verseDraft';
-import type { LocalDraft } from '../src/lib/collaboration/localDraft';
+import { normalizeDraftEmail } from '../src/lib/collaboration/localDraft';
 
 const secret = process.env.COLLABORATION_LOCAL_SECRET;
 const origin = process.env.COLLABORATION_LOCAL_ORIGIN;
@@ -12,29 +12,56 @@ const port = Number(process.env.COLLABORATION_LOCAL_PORT ?? 4176);
 if (!secret || !origin || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
 	throw new Error('Set COLLABORATION_LOCAL_SECRET and a loopback COLLABORATION_LOCAL_ORIGIN.');
 }
-
+const signingKey = secret;
 const db = new DatabaseSync(process.env.COLLABORATION_LOCAL_DB ?? '.collaboration.sqlite');
 db.exec(`
+	PRAGMA foreign_keys = ON;
 	CREATE TABLE IF NOT EXISTS drafts (
-		id TEXT PRIMARY KEY,
-		owner TEXT NOT NULL,
-		source TEXT NOT NULL,
-		name TEXT NOT NULL,
-		lastEdited TEXT NOT NULL,
-		token TEXT NOT NULL,
-		state BLOB NOT NULL,
+		id TEXT PRIMARY KEY, owner TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL,
+		lastEdited TEXT NOT NULL, token TEXT NOT NULL, state BLOB NOT NULL,
 		UNIQUE(owner, source)
-	)
+	);
+	CREATE TABLE IF NOT EXISTS grants (
+		draft TEXT NOT NULL REFERENCES drafts(id), email TEXT NOT NULL, version TEXT NOT NULL,
+		PRIMARY KEY(draft, email)
+	);
 `);
-const columns = 'id, name, lastEdited, token';
-const bySource = db.prepare(`SELECT ${columns} FROM drafts WHERE owner = ? AND source = ?`);
-const byOwner = db.prepare(`SELECT ${columns} FROM drafts WHERE owner = ?`);
-const byId = db.prepare('SELECT token, state FROM drafts WHERE id = ?');
-const insert = db.prepare('INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?, ?)');
-const save = db.prepare('UPDATE drafts SET name = ?, lastEdited = ?, state = ? WHERE id = ?');
+if (
+	!db
+		.prepare('PRAGMA table_info(drafts)')
+		.all()
+		.some(({ name }) => name === 'deleted')
+) {
+	db.exec(
+		"ALTER TABLE drafts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0; ALTER TABLE drafts ADD COLUMN ownerEmail TEXT NOT NULL DEFAULT ''"
+	);
+}
+const columns = 'id, name, lastEdited';
+const ownedSource = db.prepare(
+	`SELECT ${columns} FROM drafts WHERE owner = ? AND source = ? AND deleted = 0`
+);
+const visible = db.prepare(`
+	SELECT ${columns}, CASE WHEN owner = ? THEN 'owner' ELSE 'editor' END AS role
+	FROM drafts WHERE deleted = 0 AND (owner = ? OR id IN (SELECT draft FROM grants WHERE email = ?))
+`);
+const byId = db.prepare('SELECT owner, ownerEmail, state FROM drafts WHERE id = ? AND deleted = 0');
+const grants = db.prepare('SELECT email FROM grants WHERE draft = ? ORDER BY email');
+const grant = db.prepare('SELECT version FROM grants WHERE draft = ? AND email = ?');
+const addGrant = db.prepare('INSERT OR IGNORE INTO grants VALUES (?, ?, ?)');
+const removeGrant = db.prepare('DELETE FROM grants WHERE draft = ? AND email = ?');
+const addDraft = db.prepare(`
+	INSERT INTO drafts (id, owner, source, name, lastEdited, token, state, ownerEmail)
+	VALUES (?, ?, ?, ?, ?, '', ?, ?)
+`);
+const save = db.prepare(
+	'UPDATE drafts SET name = ?, lastEdited = ?, state = ? WHERE id = ? AND deleted = 0'
+);
+
+const emailSchema = z.string().transform(normalizeDraftEmail).pipe(z.string().email().max(254));
 const seedInput = z.object({
 	source: z.string().min(1).max(256),
 	name: z.string().trim().min(1).max(128),
+	email: emailSchema,
 	verses: z
 		.array(
 			z.object({
@@ -44,6 +71,14 @@ const seedInput = z.object({
 		)
 		.max(500)
 });
+const ticketSchema = z.object({
+	id: z.string().uuid(),
+	sub: z.string(),
+	email: z.string(),
+	version: z.string(),
+	exp: z.number()
+});
+type Ticket = z.infer<typeof ticketSchema>;
 
 function matches(received: string | undefined, expected: string) {
 	const left = Buffer.from(received ?? '');
@@ -51,7 +86,30 @@ function matches(received: string | undefined, expected: string) {
 	return left.length === right.length && timingSafeEqual(left, right);
 }
 
-const server = new Server({
+function version(id: string, sub: string, email: string) {
+	const draft = byId.get(id);
+	if (!draft) return;
+	if (draft.owner === sub) return 'owner';
+	const entry = grant.get(id, email);
+	return typeof entry?.version === 'string' ? entry.version : undefined;
+}
+
+function sign(payload: string) {
+	return createHmac('sha256', signingKey).update(payload).digest('base64url');
+}
+
+function persist(id: string, document: Y.Doc) {
+	return (
+		save.run(
+			new VerseDraft(document).name,
+			new Date().toISOString(),
+			Y.encodeStateAsUpdate(document),
+			id
+		).changes > 0
+	);
+}
+
+const server = new Server<Ticket>({
 	address: '127.0.0.1',
 	port,
 	debounce: 0,
@@ -62,8 +120,22 @@ const server = new Server({
 		throw null;
 	},
 	async onAuthenticate({ documentName, token }) {
-		const row = byId.get(documentName);
-		if (!row || !matches(token, row.token as string)) throw new Error('Draft access denied.');
+		const [payload, signature] = token.split('.');
+		if (!matches(signature, sign(payload))) throw new Error('Draft access denied.');
+		const ticket = ticketSchema.parse(JSON.parse(Buffer.from(payload, 'base64url').toString()));
+		if (
+			ticket.id !== documentName ||
+			ticket.exp <= Date.now() ||
+			version(documentName, ticket.sub, ticket.email) !== ticket.version
+		) {
+			throw new Error('Draft access denied.');
+		}
+		return ticket;
+	},
+	async beforeHandleMessage({ context, documentName }) {
+		if (version(documentName, context.sub, context.email) !== context.version) {
+			throw new Error('Draft access denied.');
+		}
 	},
 	async onLoadDocument({ documentName, document }) {
 		const row = byId.get(documentName);
@@ -75,77 +147,146 @@ const server = new Server({
 			throw new Error('Draft update is too large.');
 	},
 	async onStoreDocument({ documentName, document }) {
-		save.run(
-			new VerseDraft(document).name,
-			new Date().toISOString(),
-			Y.encodeStateAsUpdate(document),
-			documentName
-		);
+		persist(documentName, document);
+	},
+	async onStateless({ documentName, connection, document, payload }) {
+		if (!/^save:[\w-]{1,64}$/.test(payload)) return;
+		try {
+			if (persist(documentName, document)) connection.sendStateless(`saved:${payload.slice(5)}`);
+		} catch {
+			connection.sendStateless(`failed:${payload.slice(5)}`);
+		}
 	},
 	async onRequest({ request, response }) {
-		const send = (status: number, data: unknown) => {
+		const send = (status: number, data: unknown = {}) => {
 			response.writeHead(status, {
 				'Content-Type': 'application/json',
 				'Cache-Control': 'no-store'
 			});
 			response.end(JSON.stringify(data));
 		};
-		const owner = request.headers['x-local-draft-owner'];
+		const sub = request.headers['x-local-draft-owner'];
+		const emailHeader = request.headers['x-local-draft-email'];
+		const email = typeof emailHeader === 'string' ? emailHeader : '';
 		if (
-			!matches(request.headers.authorization, `Bearer ${secret}`) ||
-			typeof owner !== 'string' ||
-			!owner
+			!matches(request.headers.authorization, `Bearer ${signingKey}`) ||
+			typeof sub !== 'string' ||
+			!sub
 		) {
-			send(403, {});
-		} else if (request.url !== '/drafts') {
-			send(404, {});
-		} else if (request.method === 'GET') {
-			send(200, byOwner.all(owner));
-		} else if (request.method === 'POST') {
-			try {
-				const chunks: Buffer[] = [];
-				let size = 0;
-				for await (const chunk of request) {
-					size += chunk.length;
-					if (size > 128 * 1024) break;
-					chunks.push(chunk);
+			send(403);
+			throw null;
+		}
+		const [, resource, id, action] = (request.url ?? '').split('/');
+		try {
+			const method = request.method;
+			if (resource !== 'drafts') send(404);
+			else if (!id && method === 'GET') send(200, visible.all(sub, sub, email));
+			else if (!id && method === 'POST') {
+				const { source, name, verses, email: recipient } = seedInput.parse(await readJson(request));
+				if (recipient === email) {
+					send(400, { message: 'The owner already has access.' });
+					throw null;
 				}
-				const { source, name, verses } = seedInput.parse(
-					JSON.parse(Buffer.concat(chunks).toString())
-				);
-				let draft = bySource.get(owner, source) as LocalDraft | undefined;
-				if (!draft) {
-					draft = {
-						id: randomUUID(),
-						name,
-						lastEdited: new Date().toISOString(),
-						token: randomUUID()
-					};
-					const doc = new Y.Doc();
-					try {
+				const existing = ownedSource.get(sub, source);
+				const draft = existing ?? { id: randomUUID(), name, lastEdited: new Date().toISOString() };
+				const draftId = draft.id as string;
+				const doc = new Y.Doc();
+				try {
+					db.exec('BEGIN');
+					if (!existing) {
 						new VerseDraft(doc).seed(name, verses);
-						insert.run(
-							draft.id,
-							owner,
+						addDraft.run(
+							draftId,
+							sub,
 							source,
 							name,
-							draft.lastEdited,
-							draft.token,
-							Y.encodeStateAsUpdate(doc)
+							draft.lastEdited as string,
+							Y.encodeStateAsUpdate(doc),
+							email
 						);
-					} finally {
-						doc.destroy();
 					}
+					addGrant.run(draftId, recipient, randomUUID());
+					db.exec('COMMIT');
+				} catch (error) {
+					db.exec('ROLLBACK');
+					throw error;
+				} finally {
+					doc.destroy();
 				}
-				send(200, draft);
-			} catch {
-				send(400, { message: 'Could not seed the shared draft.' });
-			}
-		} else {
-			send(405, {});
+				send(200, { ...draft, role: 'owner' });
+			} else if (id && method === 'GET' && action === 'ticket') {
+				const current = version(id, sub, email);
+				if (!current) send(403);
+				else {
+					const payload = Buffer.from(
+						JSON.stringify({ id, sub, email, version: current, exp: Date.now() + 60_000 })
+					).toString('base64url');
+					send(200, { token: `${payload}.${sign(payload)}` });
+				}
+			} else if (id) {
+				const draft = byId.get(id);
+				if (!draft) send(404);
+				else if (method === 'GET' && action === 'access') {
+					if (!version(id, sub, email)) send(403);
+					else
+						send(200, [
+							{ email: draft.ownerEmail, role: 'owner' },
+							...grants.all(id).map(({ email }) => ({ email, role: 'editor' }))
+						]);
+				} else if (draft.owner !== sub) send(403);
+				else if (action === 'access' && (method === 'PUT' || method === 'DELETE')) {
+					const recipient = emailSchema.parse((await readJson(request))?.email);
+					if (!byId.get(id)) send(404);
+					else if (recipient === email || recipient === draft.ownerEmail)
+						send(400, { message: 'The owner always has access.' });
+					else {
+						if (method === 'PUT') addGrant.run(id, recipient, randomUUID());
+						else {
+							removeGrant.run(id, recipient);
+							for (const connection of server.hocuspocus.documents.get(id)?.getConnections() ??
+								[]) {
+								if (connection.context.email === recipient && connection.context.sub !== sub) {
+									connection.sendStateless('access-ended');
+									connection.close();
+								}
+							}
+						}
+						send(
+							200,
+							grants.all(id).map(({ email }) => ({ email, role: 'editor' }))
+						);
+					}
+				} else if (!action && method === 'DELETE') {
+					db.prepare(
+						"UPDATE drafts SET deleted = 1, source = 'deleted:' || id, state = X'' WHERE id = ? AND owner = ?"
+					).run(id, sub);
+					db.prepare('DELETE FROM grants WHERE draft = ?').run(id);
+					for (const connection of server.hocuspocus.documents.get(id)?.getConnections() ?? []) {
+						connection.sendStateless('access-ended');
+					}
+					server.hocuspocus.closeConnections(id);
+					send(200);
+				} else send(405);
+			} else send(405);
+		} catch (error) {
+			if (error === null) throw null;
+			if (error instanceof z.ZodError || error instanceof SyntaxError)
+				send(400, { message: 'Check the details and try again.' });
+			else send(500, { message: 'Could not update the shared draft.' });
 		}
 		throw null;
 	}
 });
+
+async function readJson(request: AsyncIterable<Buffer>) {
+	const chunks: Buffer[] = [];
+	let size = 0;
+	for await (const chunk of request) {
+		size += chunk.length;
+		if (size > 128 * 1024) throw new SyntaxError('Request is too large.');
+		chunks.push(chunk);
+	}
+	return JSON.parse(Buffer.concat(chunks).toString());
+}
 
 await server.listen();
