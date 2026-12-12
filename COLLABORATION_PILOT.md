@@ -72,6 +72,15 @@ The hosted path is off unless the app opts in and its gateway advertises both at
 
 ### Gateway contract
 
+Run the read-only capability check from `code/` with `STAGING_GATEWAY_ENDPOINT`
+and `STAGING_GATEWAY_ID_TOKEN` supplied to the process.
+
+```sh
+node --import tsx scripts/check-staging-gateway.ts
+```
+
+A passing capability check is the prerequisite for the write rehearsal. Use a disposable staging draft and two staging accounts. Interrupt the publication response after the gateway commits, retry with the same request key, and verify through the normal set listing and presenter that exactly one complete set exists. Attempt whole-set deletion as the second account and verify the snapshot and all verses still exist, then delete as the owner and verify a retry leaves the set gone.
+
 Paths below are relative to `GATEWAY_ENDPOINT`, which must use HTTPS in hosted mode. Every request carries the caller's Cognito ID token in the same Authorization header format as the existing gateway. The gateway must verify the token and authorize the resource against the stored owner.
 
 | Operation | Required behavior |
