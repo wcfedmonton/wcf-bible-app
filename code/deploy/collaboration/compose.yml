@@ -1,0 +1,28 @@
+services:
+  collaboration:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.collaboration
+    environment:
+      COLLABORATION_APP_ORIGIN: ${COLLABORATION_APP_ORIGIN:?set the HTTPS app origin}
+      COLLABORATION_HOSTED_SECRET: ${COLLABORATION_HOSTED_SECRET:?inject the control secret}
+      COLLABORATION_SERVICE_ENABLED: ${COLLABORATION_SERVICE_ENABLED:-1}
+      COLLABORATION_SERVICE_LOG: ${COLLABORATION_SERVICE_LOG:-1}
+    restart: unless-stopped
+    volumes:
+      - collaboration-data:/data
+  proxy:
+    image: caddy:2
+    environment:
+      COLLABORATION_SYNC_HOST: ${COLLABORATION_SYNC_HOST:?set the TLS sync hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  collaboration-data:
+  caddy-data:

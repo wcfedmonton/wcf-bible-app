@@ -7,6 +7,7 @@
 		"dev": "vite dev",
 		"dev:collaboration": "node --import tsx scripts/local-collaboration.ts",
 		"build": "vite build",
+		"build:collaboration": "esbuild scripts/local-collaboration.ts --bundle --packages=external --platform=node --format=esm --outfile=dist-collaboration/service.mjs",
 		"preview": "vite preview",
 		"test:browser": "playwright test",
 		"test:unit": "node --import tsx --test \"tests/unit/*.test.ts\"",

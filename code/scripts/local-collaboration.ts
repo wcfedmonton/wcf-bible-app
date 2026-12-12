@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { isAbsolute } from 'node:path';
 import { Server } from '@hocuspocus/server';
 import { z } from 'zod';
 import * as Y from 'yjs';
@@ -8,17 +9,45 @@ import { normalizeDraftEmail } from '../src/lib/collaboration/localDraft';
 import { isLocalPublishedSet } from '../src/lib/collaboration/publishedSet';
 import { publicationStore } from './publication-store';
 import { validateDraftUpdate } from '../src/lib/collaboration/validateDraftUpdate';
+import { hostedAppOrigin, validHostedSecret } from '../src/lib/collaboration/transportConfig';
 
-const secret = process.env.COLLABORATION_LOCAL_SECRET;
-const origin = process.env.COLLABORATION_LOCAL_ORIGIN;
-const port = Number(process.env.COLLABORATION_LOCAL_PORT ?? 4176);
-if (!secret || !origin || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
+const hosted = process.env.COLLABORATION_SERVICE_MODE === 'hosted';
+const secret = hosted
+	? process.env.COLLABORATION_HOSTED_SECRET
+	: process.env.COLLABORATION_LOCAL_SECRET;
+const origin = hosted
+	? hostedAppOrigin(process.env.COLLABORATION_APP_ORIGIN)
+	: process.env.COLLABORATION_LOCAL_ORIGIN;
+const port = Number(
+	(hosted ? process.env.COLLABORATION_SERVICE_PORT : process.env.COLLABORATION_LOCAL_PORT) ?? 4176
+);
+const address = hosted ? (process.env.COLLABORATION_SERVICE_BIND ?? '127.0.0.1') : '127.0.0.1';
+const database = hosted
+	? (process.env.COLLABORATION_SERVICE_DB ?? '')
+	: (process.env.COLLABORATION_LOCAL_DB ?? '.collaboration.sqlite');
+if (
+	hosted &&
+	(!validHostedSecret(secret) ||
+		!origin ||
+		!isAbsolute(database) ||
+		!['127.0.0.1', '0.0.0.0'].includes(address))
+) {
+	throw new Error(
+		'Hosted sync requires an HTTPS app origin, a random control secret and an absolute database path.'
+	);
+}
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+	throw new Error('Invalid collaboration port.');
+if (!secret || !origin || (!hosted && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))) {
 	throw new Error('Set COLLABORATION_LOCAL_SECRET and a loopback COLLABORATION_LOCAL_ORIGIN.');
 }
 const signingKey = secret;
-const enabled = process.env.COLLABORATION_LOCAL_ENABLED !== '0';
-const logRequests = process.env.COLLABORATION_LOCAL_LOG === '1';
-const db = new DatabaseSync(process.env.COLLABORATION_LOCAL_DB ?? '.collaboration.sqlite');
+const enabled =
+	(hosted ? process.env.COLLABORATION_SERVICE_ENABLED : process.env.COLLABORATION_LOCAL_ENABLED) !==
+	'0';
+const logRequests =
+	(hosted ? process.env.COLLABORATION_SERVICE_LOG : process.env.COLLABORATION_LOCAL_LOG) === '1';
+const db = new DatabaseSync(database);
 db.exec(`
 	PRAGMA foreign_keys = ON;
 	CREATE TABLE IF NOT EXISTS drafts (
@@ -121,7 +150,7 @@ function persist(id: string, document: Y.Doc) {
 }
 
 const server = new Server<Ticket>({
-	address: '127.0.0.1',
+	address,
 	port,
 	debounce: 0,
 	maxDebounce: 0,
@@ -130,7 +159,7 @@ const server = new Server<Ticket>({
 			socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
 			throw null;
 		}
-		if (request.headers.origin === origin) return;
+		if (request.headers.origin === origin && (!hosted || request.url === '/sync')) return;
 		socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
 		throw null;
 	},
