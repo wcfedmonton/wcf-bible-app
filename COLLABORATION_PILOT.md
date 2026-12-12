@@ -81,3 +81,17 @@ Paths below are relative to `GATEWAY_ENDPOINT`, which must use HTTPS in hosted m
 | `DELETE /collaboration/sets/{setId}` | Authorize the owner before any write. Delete the set and verses atomically or durably hide the set before retryable cleanup. Deny a non-owner without changing any data. An owner retry after an ambiguous response must be safe. |
 
 The sync service saves the immutable snapshot and retry ID before the app hands the copy off to the hosted gateway. A failed handoff remains retryable with the same ID and payload. Hosted presentation reads the regular set from the gateway after confirmation. The current checkout contains the client contract and local verification. A deployed gateway and real two-account rehearsal are external checks.
+
+### Hosted backup and restore drill
+
+Run these commands from `code/deploy/collaboration/` on the staging host with the same Compose configuration. Choose unused backup and restore paths.
+
+```sh
+docker compose exec collaboration node backup.mjs /data/collaboration.sqlite /data/pilot-backup.sqlite
+docker compose cp collaboration:/data/pilot-backup.sqlite ./pilot-backup.sqlite
+docker compose exec collaboration node backup.mjs /data/pilot-backup.sqlite /data/pilot-restored.sqlite
+docker compose stop collaboration
+COLLABORATION_SERVICE_DB=/data/pilot-restored.sqlite docker compose up -d --no-deps collaboration
+```
+
+The backup command validates the SQLite copy and refuses to replace any existing destination. Keep the exported backup in private storage separate from the live volume. Keep the selected database path in the staging environment for later restarts. Verify editor access and the recovered draft order before retiring the prior database. Gateway-backed publication snapshots stay under the gateway's own backup and restore procedures.

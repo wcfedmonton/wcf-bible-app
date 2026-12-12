@@ -52,7 +52,11 @@ test(
 		const directory = await mkdtemp(join(tmpdir(), 'wcf-hosted-sync-'));
 		const origin = 'https://app.example.org';
 		const secret = randomBytes(32).toString('base64url');
-		const service = spawn(process.execPath, ['--import', 'tsx', 'scripts/local-collaboration.ts'], {
+		const entry =
+			process.env.COLLABORATION_TEST_BUNDLE === '1'
+				? ['dist-collaboration/service.mjs']
+				: ['--import', 'tsx', 'scripts/local-collaboration.ts'];
+		const service = spawn(process.execPath, entry, {
 			env: {
 				...process.env,
 				COLLABORATION_SERVICE_MODE: 'hosted',
