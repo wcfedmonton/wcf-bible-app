@@ -99,6 +99,7 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 			).status()
 		).toBe(403);
 		await other.getByRole('button', { name: 'Share', exact: true }).click();
+		await expect(other.getByText('Fixture User', { exact: true })).toBeVisible();
 		await expect(other.getByText('editor@example.com', { exact: true })).toBeVisible();
 		await expect(other.getByRole('button', { name: 'Add editor' })).toHaveCount(0);
 		await other.getByRole('button', { name: 'Close menu' }).click();
@@ -184,6 +185,7 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
 		await page.getByRole('button', { name: 'Remove editor@example.com' }).click();
 		await expect(fresh.getByText('Shared draft', { exact: true })).toHaveCount(0);
+		await expect(page.getByText('Editor removed.', { exact: true })).toHaveCount(0);
 		expect((await fresh.request.get(`/api/local-drafts/${id}/ticket`)).status()).toBe(403);
 		await page.getByRole('button', { name: 'Close menu' }).click();
 

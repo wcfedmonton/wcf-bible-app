@@ -22,7 +22,6 @@
 	let email = $state('');
 	let pending = $state(false);
 	let failure = $state('');
-	let feedback = $state('');
 
 	async function readAccess() {
 		const response = await fetch(`/api/local-drafts/${source.id}/access`);
@@ -39,7 +38,7 @@
 	async function changeAccess(method: 'PUT' | 'DELETE', address: string) {
 		if (pending) return;
 		pending = true;
-		failure = feedback = '';
+		failure = '';
 		try {
 			const response = await fetch(
 				shared ? `/api/local-drafts/${source.id}/access` : '/api/local-drafts',
@@ -54,7 +53,6 @@
 			if (shared) {
 				people = [...people.filter(({ role }) => role === 'owner'), ...result];
 				email = '';
-				feedback = method === 'PUT' ? 'Editor added.' : 'Editor removed.';
 			} else {
 				onCreate(result);
 			}
@@ -84,7 +82,7 @@
 		<ul class="max-h-44 overflow-auto">
 			{#each people as person (person.role + ':' + person.email)}
 				<li class="flex items-center justify-between gap-2 py-1">
-					<span class="min-w-0 break-all">{person.email || 'Set owner'}</span>
+					<span class="min-w-0 break-all">{person.name || person.email || 'Name unavailable'}</span>
 					<span class="ml-auto capitalize text-extra_light_grey">{person.role}</span>
 					{#if owner && person.role === 'editor'}
 						<button
@@ -124,5 +122,4 @@
 		</form>
 	{/if}
 	{#if failure}<p role="alert" class="text-error_red">{failure}</p>{/if}
-	{#if feedback}<p role="status">{feedback}</p>{/if}
 </Modal>

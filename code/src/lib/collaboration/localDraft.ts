@@ -1,4 +1,4 @@
-export type DraftAccess = { email: string; role: 'owner' | 'editor' };
+export type DraftAccess = { email: string; role: 'owner' | 'editor'; name?: string };
 
 export type LocalDraft = {
 	id: string;
