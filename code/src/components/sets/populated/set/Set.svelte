@@ -50,12 +50,6 @@
 	const cssString = $derived(`flex flex-col items-center w-full ${containerHeight} pt-3`);
 </script>
 
-<div class="flex flex-col items-center pt-3">
-	<div class="flex w-[94%]">
-		<p class="text-[0.7rem] text-[#777a7d] tracking-wider">CURRENT VERSES IN SET</p>
-	</div>
-</div>
-
 <div class={cssString}>
 	<div class="flex-1 w-[94%] border-b-border_accent overflow-auto scrollbar-black">
 		{#each verses as verse, index (verse instanceof DraftVerseRow ? verse.entryId : verse)}

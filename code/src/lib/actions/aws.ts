@@ -6,7 +6,7 @@ import {
 	GetTokensFromRefreshTokenCommand
 } from '@aws-sdk/client-cognito-identity-provider';
 
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { observe } from '$lib/server/observability';
 import {
 	USER_POOL_ID,
