@@ -103,8 +103,7 @@ export type ContextValue<T> = {
  *
  * @returns {string} The current date in "Mon D, YYYY" format (e.g. "Mar 7, 2026")
  */
-export function getDate() {
-	const date = new Date();
+export function getDate(date = new Date()) {
 	const [month, day, year] = date.toDateString().split(' ').slice(1);
 
 	return `${month} ${Number(day)}, ${year}`;

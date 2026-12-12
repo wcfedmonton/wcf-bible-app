@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { fetchVerse } from '$lib/bible/chapterServices';
 import { Verse } from '$lib/Verse';
 import { VerseSet } from '$lib/VerseSet';
+import { getDate } from '$lib/utils';
 import type { LocalDraft } from './localDraft';
 import { readCachedDraft, saveCachedDraft, forgetDraft } from './offlineDrafts';
 import { VerseDraft, type DraftVerse } from './verseDraft';
@@ -30,7 +31,7 @@ export class DraftEditor {
 
 	register(draft: LocalDraft) {
 		this.rooms[draft.id] = draft;
-		return new VerseSet(draft.id, draft.name, new Date(draft.lastEdited).toDateString(), []);
+		return new VerseSet(draft.id, draft.name, getDate(new Date(draft.lastEdited)), []);
 	}
 
 	isDraft(id: string) {
@@ -111,7 +112,7 @@ export class DraftEditor {
 					entryId
 				);
 			});
-			render(new VerseSet(id, model.name, new Date(lastEdited).toDateString(), rows));
+			render(new VerseSet(id, model.name, getDate(new Date(lastEdited)), rows));
 		};
 
 		const updateStatus = () => {
