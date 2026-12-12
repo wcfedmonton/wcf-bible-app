@@ -219,9 +219,14 @@ const server = new Server<Ticket>({
 					.parse(await readJson(request, 1024 * 1024));
 				const prior = publications.find(sub, id, key);
 				const draft = byId.get(id);
-				if (prior?.deleted) send(404);
+				if (prior?.deleted)
+					send(410, {
+						message:
+							'The previously published copy was deleted. Choose Publish set again to create a new copy.'
+					});
 				else if (prior?.set) send(200, { set: prior.set });
-				else if (!draft || draft.owner !== sub) send(403);
+				else if (!draft || draft.owner !== sub)
+					send(403, { message: 'Only the owner of an existing shared draft can publish it.' });
 				else if (action === 'publish') {
 					if (prior) send(200, prior);
 					else {
@@ -240,7 +245,10 @@ const server = new Server<Ticket>({
 							doc.destroy();
 						}
 					}
-				} else if (!prior || !texts || texts.length !== prior.verses.length) send(400);
+				} else if (!prior || !texts || texts.length !== prior.verses.length)
+					send(400, {
+						message: 'The sync service could not match the verses to the prepared draft.'
+					});
 				else {
 					const set = {
 						id: prior.id,

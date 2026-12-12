@@ -14,6 +14,14 @@ export async function publishDraft(local: LocalCollaboration, id: string, key: u
 	const prepared = await collaborationResponse(
 		local.request(`/${id}/publish`, 'POST', JSON.stringify({ key }))
 	);
+	if (prepared.status === 405)
+		return json(
+			{
+				message:
+					'The local sync service does not support publishing. Restart it with npm run dev:collaboration on this feature branch.'
+			},
+			{ status: 503 }
+		);
 	if (!prepared.ok) return prepared;
 	const { set, verses } = (await prepared.json()) as { set?: VerseSet; verses?: DraftVerse[] };
 	if (set) return json({ set }, { headers: { 'Cache-Control': 'no-store' } });

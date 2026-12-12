@@ -167,7 +167,12 @@
 				body: JSON.stringify({ key })
 			});
 			const outcome = await response.json().catch(() => ({}));
-			if (!response.ok) throw new Error(outcome.message || 'Could not publish the set. Try again.');
+			if (!response.ok) {
+				if (response.status === 410) localStorage.removeItem(storageKey);
+				throw new Error(
+					outcome.message || `Publishing failed (HTTP ${response.status}). Try again.`
+				);
+			}
 			const set = outcome.set as import('$lib/utils').VerseSet;
 			const saved = new VerseSet(
 				set.id,
