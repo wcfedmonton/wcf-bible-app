@@ -38,14 +38,6 @@ if (
 		"ALTER TABLE drafts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0; ALTER TABLE drafts ADD COLUMN ownerEmail TEXT NOT NULL DEFAULT ''"
 	);
 }
-if (
-	!db
-		.prepare('PRAGMA table_info(drafts)')
-		.all()
-		.some(({ name }) => name === 'ownerName')
-) {
-	db.exec("ALTER TABLE drafts ADD COLUMN ownerName TEXT NOT NULL DEFAULT ''");
-}
 const columns = 'id, name, lastEdited';
 const ownedSource = db.prepare(
 	`SELECT ${columns} FROM drafts WHERE owner = ? AND source = ? AND deleted = 0`
@@ -54,11 +46,9 @@ const visible = db.prepare(`
 	SELECT ${columns}, CASE WHEN owner = ? THEN 'owner' ELSE 'editor' END AS role
 	FROM drafts WHERE deleted = 0 AND (owner = ? OR id IN (SELECT draft FROM grants WHERE email = ?))
 `);
-const byId = db.prepare(
-	'SELECT owner, ownerEmail, ownerName, state FROM drafts WHERE id = ? AND deleted = 0'
-);
+const byId = db.prepare('SELECT owner, ownerEmail, state FROM drafts WHERE id = ? AND deleted = 0');
 const updateOwner = db.prepare(
-	'UPDATE drafts SET ownerName = ? WHERE owner = ? AND ownerName <> ? AND deleted = 0'
+	'UPDATE drafts SET ownerEmail = ? WHERE owner = ? AND ownerEmail <> ? AND deleted = 0'
 );
 const grants = db.prepare('SELECT email FROM grants WHERE draft = ? ORDER BY email');
 const grant = db.prepare('SELECT version FROM grants WHERE draft = ? AND email = ?');
@@ -194,10 +184,12 @@ const server = new Server<Ticket>({
 		}
 		const [, resource, id, action] = (request.url ?? '').split('/');
 		try {
-			const nameHeader = request.headers['x-local-draft-owner-name'];
-			const ownerName =
-				typeof nameHeader === 'string' ? Buffer.from(nameHeader, 'base64url').toString() : '';
-			if (ownerName) updateOwner.run(ownerName, sub, ownerName);
+			const accountHeader = request.headers['x-local-draft-account-email'];
+			const accountEmail =
+				typeof accountHeader === 'string'
+					? Buffer.from(accountHeader, 'base64url').toString()
+					: email;
+			if (accountEmail) updateOwner.run(accountEmail, sub, accountEmail);
 			const method = request.method;
 			if (resource === 'published' && !id && method === 'GET') {
 				send(200, publications.list(sub));
@@ -269,7 +261,7 @@ const server = new Server<Ticket>({
 			else if (!id && method === 'GET') send(200, visible.all(sub, sub, email));
 			else if (!id && method === 'POST') {
 				const { source, name, verses, email: recipient } = seedInput.parse(await readJson(request));
-				if (recipient === email) {
+				if (recipient === accountEmail) {
 					send(400, { message: 'The owner already has access.' });
 					throw null;
 				}
@@ -288,9 +280,8 @@ const server = new Server<Ticket>({
 							name,
 							draft.lastEdited as string,
 							Y.encodeStateAsUpdate(doc),
-							email
+							accountEmail
 						);
-						if (ownerName) updateOwner.run(ownerName, sub, ownerName);
 					}
 					addGrant.run(draftId, recipient, randomUUID());
 					db.exec('COMMIT');
@@ -317,7 +308,7 @@ const server = new Server<Ticket>({
 					if (!version(id, sub, email)) send(403);
 					else
 						send(200, [
-							{ name: draft.ownerName, email: draft.ownerEmail, role: 'owner' },
+							{ email: draft.ownerEmail, role: 'owner' },
 							...grants.all(id).map(({ email }) => ({ email, role: 'editor' }))
 						]);
 				} else if (draft.owner !== sub) send(403);

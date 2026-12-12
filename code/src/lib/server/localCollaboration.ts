@@ -30,11 +30,9 @@ export async function localCollaboration(event: Pick<RequestEvent, 'url' | 'cook
 		return;
 	}
 	const owner = identity.sub;
-	const name = typeof identity.name === 'string' ? identity.name.trim() : '';
-	const email =
-		identity.email_verified === true && typeof identity.email === 'string'
-			? normalizeDraftEmail(identity.email)
-			: '';
+	const accountEmail =
+		typeof identity.email === 'string' ? normalizeDraftEmail(identity.email) : '';
+	const email = identity.email_verified === true ? accountEmail : '';
 	const send = (path: string, method = 'GET', body?: string) =>
 		fetch(`${url.replace('ws:', 'http:')}${path}`, {
 			method,
@@ -42,7 +40,7 @@ export async function localCollaboration(event: Pick<RequestEvent, 'url' | 'cook
 			headers: {
 				Authorization: `Bearer ${env.COLLABORATION_LOCAL_SECRET}`,
 				'X-Local-Draft-Owner': owner,
-				'X-Local-Draft-Owner-Name': Buffer.from(name.slice(0, 160)).toString('base64url'),
+				'X-Local-Draft-Account-Email': Buffer.from(accountEmail).toString('base64url'),
 				'X-Local-Draft-Email': email
 			},
 			signal: AbortSignal.timeout(2500)

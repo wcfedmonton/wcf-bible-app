@@ -82,7 +82,7 @@
 		<ul class="max-h-44 overflow-auto">
 			{#each people as person (person.role + ':' + person.email)}
 				<li class="flex items-center justify-between gap-2 py-1">
-					<span class="min-w-0 break-all">{person.name || person.email || 'Name unavailable'}</span>
+					<span class="min-w-0 break-all">{person.email || 'Email unavailable'}</span>
 					<span class="ml-auto capitalize text-extra_light_grey">{person.role}</span>
 					{#if owner && person.role === 'editor'}
 						<button

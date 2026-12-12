@@ -63,7 +63,7 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 		await start();
 		const { readSets, user } = await openEditor(page, {
 			email: 'owner@example.com',
-			emailVerified: true
+			emailVerified: false
 		});
 		const readDrafts = async () => {
 			const response = await page.request.get(`http://127.0.0.1:${port}/drafts`, {
@@ -103,7 +103,7 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 			).status()
 		).toBe(403);
 		await other.getByRole('button', { name: 'Share', exact: true }).click();
-		await expect(other.getByText('Fixture User', { exact: true })).toBeVisible();
+		await expect(other.getByText('owner@example.com', { exact: true })).toBeVisible();
 		await expect(other.getByText('editor@example.com', { exact: true })).toBeVisible();
 		await expect(other.getByRole('button', { name: 'Add editor' })).toHaveCount(0);
 		await other.getByRole('button', { name: 'Close menu' }).click();
@@ -241,6 +241,7 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 		await shared.click();
 		await expect(page.getByRole('status')).toContainText('2 editing');
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
+		await expect(page.getByText('owner@example.com', { exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Remove editor@example.com' }).click();
 		await expect(fresh.getByText('Shared draft', { exact: true })).toHaveCount(0);
 		await expect(page.getByText('Editor removed.', { exact: true })).toHaveCount(0);
