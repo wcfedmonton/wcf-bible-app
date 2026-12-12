@@ -52,6 +52,32 @@ To exercise recovery, stop the sync service, set `COLLABORATION_LOCAL_DB=.collab
 
 Set `COLLABORATION_LOCAL_LOG=1` in the sync terminal to emit JSON request durations, HTTP outcomes, and active room counts without email addresses, tokens, or verse text. Use those fields alongside browser measurements when comparing runs.
 
-## Hosted rehearsal gate
+## Hosted rollout
 
-The current service binds to loopback and the app exposes collaboration only in development. A hosted rehearsal requires a secured WSS deployment with an explicit origin, a durable volume and tested restore, live Cognito verification with two accounts, and confirmation of the deployed gateway contract for publishing and whole-set deletion. Run the same functional rehearsal and record venue Wi‑Fi measurements after those dependencies are verified.
+The hosted path is off unless the app opts in and its gateway advertises both atomic operations below. Use a separate staging origin and test data for the first rehearsal.
+
+1. Set a DNS name for the sync proxy and deploy [the Compose configuration](code/deploy/collaboration/compose.yml) on one host with a durable volume. Set `COLLABORATION_SYNC_HOST`, `COLLABORATION_APP_ORIGIN`, and inject a random base64url `COLLABORATION_HOSTED_SECRET` of at least 43 characters. Publish the proxy ports only. The proxy terminates HTTPS/WSS, sends `/sync` upgrades to the private sync service, and strips `/control` from control paths. The service checks the exact browser origin at upgrade and requires the control secret for draft requests. [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) · [Caddy path routing](https://caddyserver.com/docs/caddyfile/directives/handle_path)
+2. Give the app's SSR role permission to read only the designated Secrets Manager secret. Store the same control secret as its plain string value. Supply the values below as the app's staging build settings. The build allowlists these settings and leaves the secret value out of deployment artifacts. A self-hosted SSR runtime may inject `COLLABORATION_HOSTED_SECRET` at runtime instead of using `COLLABORATION_HOSTED_SECRET_ID`. [Amplify SSR environments](https://docs.aws.amazon.com/amplify/latest/userguide/ssr-environment-variables.html) · [Amplify IAM roles](https://docs.aws.amazon.com/amplify/latest/userguide/add-IAM-roles.html)
+
+   | Setting | Example |
+   | --- | --- |
+   | `COLLABORATION_APP_ORIGIN` | `https://staging.example.org` |
+   | `COLLABORATION_CONTROL_URL` | `https://sync.example.org/control` |
+   | `COLLABORATION_WEBSOCKET_URL` | `wss://sync.example.org/sync` |
+   | `COLLABORATION_HOSTED_SECRET_ID` | `staging/collaboration/control` |
+   | `COLLABORATION_HOSTED_ENABLED` | `1` after confirming the gateway contract |
+
+3. Confirm the staging gateway endpoints below against its real storage. Rehearse with two separate verified Cognito accounts. Verify grant and revocation, offline recovery, one published set after a dropped response, owner-only deletion, and presentation from a fresh browser.
+4. Record rehearsal network and device details and measure there. For rollback, set `COLLABORATION_SERVICE_ENABLED=0` in the sync service and restart it with the same database. Refresh the app. The app also honors `COLLABORATION_HOSTED_ENABLED=0` in its runtime environment. Existing gateway-backed sets remain readable when either switch is off.
+
+### Gateway contract
+
+Paths below are relative to `GATEWAY_ENDPOINT`, which must use HTTPS in hosted mode. Every request carries the caller's Cognito ID token in the same Authorization header format as the existing gateway. The gateway must verify the token and authorize the resource against the stored owner.
+
+| Operation | Required behavior |
+| --- | --- |
+| `GET /collaboration/capabilities` | Return `{ "version": 1, "atomicPublication": true, "ownerConditionalDeletion": true }` only when both operations are implemented. The app leaves hosted collaboration off if this check fails. |
+| `PUT /collaboration/publications/{setId}` | Accept `{ set }` with a stable UUID and ordered verse rows. Derive the owner from the verified subject. Persist the set and its verses all at once or use a visibility marker that keeps the set hidden until complete. Return `{ set }` only after commit. An identical retry must return the same regular set and must respect any later deletion. The regular set listing used by the presenter must return the committed set. |
+| `DELETE /collaboration/sets/{setId}` | Authorize the owner before any write. Delete the set and verses atomically or durably hide the set before retryable cleanup. Deny a non-owner without changing any data. An owner retry after an ambiguous response must be safe. |
+
+The sync service saves the immutable snapshot and retry ID before the app hands the copy off to the hosted gateway. A failed handoff remains retryable with the same ID and payload. Hosted presentation reads the regular set from the gateway after confirmation. The current checkout contains the client contract and local verification. A deployed gateway and real two-account rehearsal are external checks.

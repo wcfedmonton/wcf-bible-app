@@ -40,3 +40,18 @@ test('development retains loopback transport and production ignores loopback sec
 	assert.equal(collaborationTransport(loopback, environment, false), undefined);
 	assert.equal(collaborationTransport(app, environment, true), undefined);
 });
+
+test('hosted app configuration can refer to a runtime secret without embedding its value', () => {
+	const config = collaborationTransport(
+		app,
+		{
+			...hosted,
+			COLLABORATION_HOSTED_SECRET: undefined,
+			COLLABORATION_HOSTED_SECRET_ID: 'staging/collaboration/control'
+		},
+		false
+	);
+	assert.equal(config?.mode, 'hosted');
+	assert.equal(config?.mode === 'hosted' && config.secretId, 'staging/collaboration/control');
+	assert.equal(config?.secret, undefined);
+});

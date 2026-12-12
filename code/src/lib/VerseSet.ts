@@ -28,9 +28,9 @@ export class VerseSet {
 		this.lastEdited = lastEdited;
 	}
 
-	async delete() {
-		if (isLocalPublishedSet(this.id)) {
-			await this.deleteMetadata();
+	async delete(atomic = false) {
+		if (atomic || isLocalPublishedSet(this.id)) {
+			await this.deleteMetadata(atomic);
 			return;
 		}
 		const removals = await Promise.allSettled(this.verses.map((verse) => verse.deleteFromSet()));
@@ -45,11 +45,11 @@ export class VerseSet {
 		}
 	}
 
-	async deleteMetadata() {
+	async deleteMetadata(wholeSet = false) {
 		await requestSetMutation(
 			`/api/sets/${encodeURIComponent(this.id)}`,
 			'DELETE',
-			{ id: this.id },
+			{ id: this.id, ...(wholeSet ? { wholeSet: true } : {}) },
 			'VerseSets'
 		);
 	}

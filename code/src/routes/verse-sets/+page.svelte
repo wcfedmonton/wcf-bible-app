@@ -28,6 +28,10 @@
 	const collaboration = untrack(() => data.collaboration);
 	const drafts = new DraftEditor();
 	setContext(draftEditorContext, drafts);
+	setContext(
+		'atomicSetDeletion',
+		untrack(() => data.atomicSetDeletion ?? false)
+	);
 	let account = $state('');
 
 	// initialize data classes so that user's updates can persist

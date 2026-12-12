@@ -1,6 +1,10 @@
 import type { VerseSet } from '$lib/utils';
 import { error } from '@sveltejs/kit';
-import { localCollaboration, localCollaborationUrl } from '$lib/server/localCollaboration';
+import {
+	collaborationMode,
+	localCollaboration,
+	localCollaborationUrl
+} from '$lib/server/localCollaboration';
 
 export async function load({ fetch, cookies, url, setHeaders }) {
 	const syncUrl = localCollaborationUrl(url);
@@ -26,6 +30,7 @@ export async function load({ fetch, cookies, url, setHeaders }) {
 	const drafts = await local?.list().catch(() => null);
 	return {
 		data: sets,
+		atomicSetDeletion: collaborationMode(url) === 'hosted',
 		collaborationPaused: drafts === 'paused',
 		collaboration:
 			local && drafts !== 'paused'

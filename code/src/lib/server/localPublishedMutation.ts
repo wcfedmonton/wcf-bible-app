@@ -7,7 +7,7 @@ export async function localPublishedMutation(
 	item?: object
 ) {
 	const local = await localCollaboration(event);
-	if (event.request.headers.get('origin') !== event.url.origin || !local) {
+	if (event.request.headers.get('origin') !== event.url.origin || local?.mode !== 'local') {
 		return Response.json(
 			{ message: 'Only the owner can change a published set.' },
 			{ status: 403 }

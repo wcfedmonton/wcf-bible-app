@@ -39,12 +39,19 @@ export function collaborationTransport(
 		const control = tlsEndpoint(environment.COLLABORATION_CONTROL_URL, 'https:');
 		const websocket = tlsEndpoint(environment.COLLABORATION_WEBSOCKET_URL, 'wss:');
 		const secret = environment.COLLABORATION_HOSTED_SECRET;
-		if (origin === requestUrl.origin && control && websocket && validHostedSecret(secret)) {
+		const secretId = environment.COLLABORATION_HOSTED_SECRET_ID?.trim();
+		if (
+			origin === requestUrl.origin &&
+			control &&
+			websocket &&
+			(secretId || validHostedSecret(secret))
+		) {
 			return {
 				mode: 'hosted' as const,
 				control: control.href.replace(/\/$/, ''),
 				websocket: websocket.href,
-				secret
+				secret,
+				...(secretId ? { secretId } : {})
 			};
 		}
 		return;

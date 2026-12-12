@@ -9,6 +9,7 @@
 	const setWrite = getContext<SetMutationState>('setWrite');
 	const drafts = getContext<DraftEditor>(draftEditorContext);
 	const confirmDelete = getContext<(set: VerseSet) => void>('confirmDraftDeletion');
+	const atomicSetDeletion = getContext<boolean>('atomicSetDeletion');
 	const confirmPublish = getContext<(set: VerseSet) => void>('confirmDraftPublication');
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
@@ -64,7 +65,7 @@
 						const deletedVerseIndex = verseSets.value.findIndex((v) => v.id === verseSetId);
 						const isCurrentlySelected = currentlySelectedVerseId.value === verseSetId;
 
-						await set.delete();
+						await set.delete(atomicSetDeletion);
 						verseSets.value = verseSets.value.filter((set) => set.id !== verseSetId);
 
 						if (!isCurrentlySelected) return;

@@ -24,6 +24,7 @@ export async function publishDraft(local: LocalCollaboration, id: string, key: u
 		);
 	if (!prepared.ok) return prepared;
 	const { set, verses } = (await prepared.json()) as { set?: VerseSet; verses?: DraftVerse[] };
+	if (set && local.gateway) return local.gateway.publish(set);
 	if (set) return json({ set }, { headers: { 'Cache-Control': 'no-store' } });
 	if (!verses) return json({ message: 'Could not prepare the shared draft.' }, { status: 502 });
 
@@ -48,9 +49,17 @@ export async function publishDraft(local: LocalCollaboration, id: string, key: u
 		);
 	}
 
-	return collaborationResponse(
+	const completed = await collaborationResponse(
 		local.request(`/${id}/complete`, 'POST', JSON.stringify({ key, texts }))
 	);
+	if (!completed.ok || !local.gateway) return completed;
+	const staged = (await completed.json().catch(() => null))?.set;
+	if (!staged)
+		return json(
+			{ message: 'Could not confirm the prepared snapshot. Try again.' },
+			{ status: 502 }
+		);
+	return local.gateway.publish(staged);
 }
 
 async function fetchText({ reference, translation }: DraftVerse) {
