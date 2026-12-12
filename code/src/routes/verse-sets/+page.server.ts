@@ -26,14 +26,16 @@ export async function load({ fetch, cookies, url, setHeaders }) {
 	const drafts = await local?.list().catch(() => null);
 	return {
 		data: sets,
-		collaboration: local
-			? {
-					url: local.url,
-					account: local.owner,
-					drafts: drafts ?? [],
-					offlineShell: false,
-					unavailable: drafts === null
-				}
-			: null
+		collaborationPaused: drafts === 'paused',
+		collaboration:
+			local && drafts !== 'paused'
+				? {
+						url: local.url,
+						account: local.owner,
+						drafts: drafts ?? [],
+						offlineShell: false,
+						unavailable: drafts === null
+					}
+				: null
 	};
 }

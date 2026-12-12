@@ -15,6 +15,8 @@ if (!secret || !origin || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin
 	throw new Error('Set COLLABORATION_LOCAL_SECRET and a loopback COLLABORATION_LOCAL_ORIGIN.');
 }
 const signingKey = secret;
+const enabled = process.env.COLLABORATION_LOCAL_ENABLED !== '0';
+const logRequests = process.env.COLLABORATION_LOCAL_LOG === '1';
 const db = new DatabaseSync(process.env.COLLABORATION_LOCAL_DB ?? '.collaboration.sqlite');
 db.exec(`
 	PRAGMA foreign_keys = ON;
@@ -121,6 +123,10 @@ const server = new Server<Ticket>({
 	debounce: 0,
 	maxDebounce: 0,
 	async onUpgrade({ request, socket }) {
+		if (!enabled) {
+			socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+			throw null;
+		}
 		if (request.headers.origin === origin) return;
 		socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
 		throw null;
@@ -164,13 +170,43 @@ const server = new Server<Ticket>({
 		}
 	},
 	async onRequest({ request, response }) {
+		const started = performance.now();
+		const [, resource, id, action] = (request.url ?? '').split('/');
+		const operation =
+			resource === 'drafts'
+				? ['access', 'ticket', 'publish', 'complete'].includes(action)
+					? action
+					: 'drafts'
+				: resource === 'published'
+					? 'published'
+					: 'other';
 		const send = (status: number, data: unknown = {}) => {
 			response.writeHead(status, {
 				'Content-Type': 'application/json',
 				'Cache-Control': 'no-store'
 			});
 			response.end(JSON.stringify(data));
+			if (logRequests && request.url !== '/healthz') {
+				console.info(
+					JSON.stringify({
+						event: 'collaboration.request',
+						operation,
+						status,
+						durationMs: Math.round(performance.now() - started),
+						activeRooms: server.hocuspocus.documents.size
+					})
+				);
+			}
 		};
+		if (request.url === '/healthz' && request.method === 'GET') {
+			try {
+				db.prepare('SELECT 1 FROM drafts LIMIT 1').get();
+				send(200, { status: 'ready', collaborationEnabled: enabled });
+			} catch {
+				send(503, { status: 'unavailable' });
+			}
+			throw null;
+		}
 		const sub = request.headers['x-local-draft-owner'];
 		const emailHeader = request.headers['x-local-draft-email'];
 		const email = typeof emailHeader === 'string' ? emailHeader : '';
@@ -182,15 +218,18 @@ const server = new Server<Ticket>({
 			send(403);
 			throw null;
 		}
-		const [, resource, id, action] = (request.url ?? '').split('/');
 		try {
 			const accountHeader = request.headers['x-local-draft-account-email'];
 			const accountEmail =
 				typeof accountHeader === 'string'
 					? Buffer.from(accountHeader, 'base64url').toString()
 					: email;
-			if (accountEmail) updateOwner.run(accountEmail, sub, accountEmail);
+			if (enabled && accountEmail) updateOwner.run(accountEmail, sub, accountEmail);
 			const method = request.method;
+			if (!enabled && (resource === 'drafts' || (resource === 'published' && method !== 'GET'))) {
+				send(423, { message: 'Collaboration is paused.' });
+				throw null;
+			}
 			if (resource === 'published' && !id && method === 'GET') {
 				send(200, publications.list(sub));
 			} else if (resource === 'published' && isLocalPublishedSet(id ?? '') && !action) {

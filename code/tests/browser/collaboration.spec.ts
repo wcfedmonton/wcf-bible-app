@@ -1,10 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { openEditor } from '../fixtures/editor';
+import { collaborationService } from '../fixtures/collaboration-service';
 
 test.skip(
 	process.env.PLAYWRIGHT_COLLABORATION !== '1',
@@ -15,59 +11,23 @@ function references(page: Page) {
 	return page.locator('p').filter({ hasText: /^John 3:(1|3|4|16) \(NIV\)$/ });
 }
 
-test('two editors recover a shared draft and the owner publishes it exactly once', async ({
+test('editors recover from an outage and the owner can publish, back up and pause collaboration', async ({
 	page,
 	browser,
 	baseURL
 }) => {
-	test.setTimeout(100_000);
-	const directory = await mkdtemp(join(tmpdir(), 'wcf-sync-'));
-	let service: ChildProcess | undefined;
-	const port = Number(new URL(baseURL!).port) + 1;
-	async function start() {
-		service = spawn(process.execPath, ['--import', 'tsx', 'scripts/local-collaboration.ts'], {
-			env: {
-				...process.env,
-				COLLABORATION_LOCAL_PORT: String(port),
-				COLLABORATION_LOCAL_DB: join(directory, 'drafts.sqlite'),
-				COLLABORATION_LOCAL_ORIGIN: baseURL,
-				COLLABORATION_LOCAL_SECRET: 'local-browser-fixture'
-			},
-			stdio: ['ignore', 'ignore', 'inherit']
-		});
-		await expect
-			.poll(
-				async () => {
-					const response = await page.request
-						.get(`http://127.0.0.1:${port}/drafts`, {
-							headers: {
-								Authorization: 'Bearer local-browser-fixture',
-								'X-Local-Draft-Owner': 'startup'
-							}
-						})
-						.catch(() => undefined);
-					return response?.status();
-				},
-				{ timeout: 20_000 }
-			)
-			.toBe(200);
-	}
-	async function stop() {
-		if (!service || service.exitCode !== null || service.signalCode !== null) return;
-		const exited = once(service, 'exit');
-		service.kill();
-		await exited;
-	}
+	test.setTimeout(120_000);
+	const service = await collaborationService(baseURL!, page.request);
 	const otherContext = await browser.newContext({ baseURL });
 	try {
-		await start();
+		await service.start();
 		const { readSets, user } = await openEditor(page, {
 			email: 'owner@example.com',
 			emailVerified: false
 		});
 		const readDrafts = async () => {
-			const response = await page.request.get(`http://127.0.0.1:${port}/drafts`, {
-				headers: { Authorization: 'Bearer local-browser-fixture', 'X-Local-Draft-Owner': user }
+			const response = await page.request.get(`${service.url}/drafts`, {
+				headers: { Authorization: `Bearer ${service.secret}`, 'X-Local-Draft-Owner': user }
 			});
 			expect(response.ok()).toBe(true);
 			return response.json();
@@ -170,8 +130,8 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 		await expect(other.getByRole('status')).toContainText('2 editing');
 		await other.close();
 		await page.goto('about:blank');
-		await stop();
-		await start();
+		await service.stop();
+		await service.start();
 		const fresh = await otherContext.newPage();
 		await fresh.goto('/verse-sets');
 		await expect(fresh.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
@@ -228,6 +188,22 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 			).status()
 		).toBe(403);
 
+		await service.stageRestore();
+		await service.start(false);
+		await page.reload();
+		await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+		await expect(page.getByText('Shared draft', { exact: true })).toHaveCount(0);
+		await expect(
+			page.getByRole('button', { name: /Persistence fixture set 3 verses/ })
+		).toBeVisible();
+		expect((await page.request.get(`/api/local-drafts/${id}/ticket`)).status()).toBe(423);
+		expect(
+			(
+				await page.request.post(publishUrl, { headers: origin, data: { key: crypto.randomUUID() } })
+			).status()
+		).toBe(423);
+
 		const presentation = await page.context().newPage();
 		await presentation.goto('/');
 		await expect(presentation.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
@@ -238,7 +214,13 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 		await expect(presentation.getByText('John 3:3', { exact: true })).toBeVisible();
 		await presentation.close();
 
+		await service.stop();
+		await service.start();
+		await Promise.all([page.reload(), fresh.reload()]);
+		await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await expect(fresh.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
 		await shared.click();
+		await fresh.getByRole('button', { name: /Sunday draft.*Shared draft/ }).click();
 		await expect(page.getByRole('status')).toContainText('2 editing');
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
 		await expect(page.getByText('owner@example.com', { exact: true })).toBeVisible();
@@ -262,7 +244,6 @@ test('two editors recover a shared draft and the owner publishes it exactly once
 		expect(await readSets()).toHaveLength(1);
 	} finally {
 		await otherContext.close();
-		await stop();
-		await rm(directory, { recursive: true, force: true });
+		await service.dispose();
 	}
 });

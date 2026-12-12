@@ -36,6 +36,9 @@ Set `PLAYWRIGHT_COLLABORATION=1` and run
 `npm run test:browser -- tests/browser/collaboration.spec.ts` to run the two-session
 sync, access, offline recovery, publishing, and restart regression using local fixtures.
 
+For the performance benchmark, rollback rehearsal, and database recovery steps,
+see the [collaboration pilot runbook](../COLLABORATION_PILOT.md).
+
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
 
 ## Creating a project

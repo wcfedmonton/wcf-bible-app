@@ -37,6 +37,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser -- --workers=2
+      - run: npm run test:browser -- tests/browser/collaboration.spec.ts --workers=1
+        env:
+          PLAYWRIGHT_COLLABORATION: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

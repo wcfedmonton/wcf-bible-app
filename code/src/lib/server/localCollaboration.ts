@@ -54,8 +54,9 @@ export async function localCollaboration(event: Pick<RequestEvent, 'url' | 'cook
 		request,
 		published: (path = '', method?: string, body?: string) =>
 			send(`/published${path}`, method, body),
-		async list(): Promise<LocalDraft[]> {
+		async list(): Promise<LocalDraft[] | 'paused'> {
 			const response = await request('');
+			if (response.status === 423) return 'paused';
 			if (!response.ok) throw new Error('Draft listing failed.');
 			return response.json();
 		},

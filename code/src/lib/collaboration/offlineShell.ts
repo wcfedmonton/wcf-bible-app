@@ -1,6 +1,11 @@
 const shellPath = '/verse-sets?offline-shell=1';
 const cacheName = 'wcf-local-verse-shell-v1';
 
+export async function removeOfflineShell() {
+	if (!('caches' in window)) return;
+	await (await caches.open(cacheName)).delete(shellPath);
+}
+
 export async function prepareOfflineShell() {
 	if (!('serviceWorker' in navigator) || !('caches' in window)) return;
 	await navigator.serviceWorker.register('/collaboration-offline.js', {

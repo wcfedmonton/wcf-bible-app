@@ -21,7 +21,7 @@
 		readCachedDrafts,
 		forgetDraft
 	} from '$lib/collaboration/offlineDrafts';
-	import { prepareOfflineShell } from '$lib/collaboration/offlineShell';
+	import { prepareOfflineShell, removeOfflineShell } from '$lib/collaboration/offlineShell';
 
 	const { data } = $props();
 	const sets: VerseSet[] = [];
@@ -91,6 +91,7 @@
 	});
 
 	onMount(() => {
+		if (data.collaborationPaused) void removeOfflineShell().catch(() => {});
 		if (!collaboration) return;
 		account = collaboration.account || localStorage.getItem(localAccountKey) || '';
 		if (!account) return;
