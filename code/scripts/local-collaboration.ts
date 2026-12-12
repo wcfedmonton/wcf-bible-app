@@ -7,6 +7,7 @@ import { VerseDraft } from '../src/lib/collaboration/verseDraft';
 import { normalizeDraftEmail } from '../src/lib/collaboration/localDraft';
 import { isLocalPublishedSet } from '../src/lib/collaboration/publishedSet';
 import { publicationStore } from './publication-store';
+import { validateDraftUpdate } from '../src/lib/collaboration/validateDraftUpdate';
 
 const secret = process.env.COLLABORATION_LOCAL_SECRET;
 const origin = process.env.COLLABORATION_LOCAL_ORIGIN;
@@ -64,6 +65,8 @@ const save = db.prepare(
 	'UPDATE drafts SET name = ?, lastEdited = ?, state = ? WHERE id = ? AND deleted = 0'
 );
 const publications = publicationStore(db);
+const messageTurns = new WeakMap<Y.Doc, Promise<void>>();
+const releaseMessage = new WeakMap<object, () => void>();
 
 const emailSchema = z.string().transform(normalizeDraftEmail).pipe(z.string().email().max(254));
 const seedInput = z.object({
@@ -144,19 +147,36 @@ const server = new Server<Ticket>({
 		}
 		return ticket;
 	},
-	async beforeHandleMessage({ context, documentName }) {
+	async beforeHandleMessage({ context, documentName, document, connection }) {
+		// Keep validation and application in the same per-document turn.
+		const previous = messageTurns.get(document);
+		let release!: () => void;
+		const turn = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		messageTurns.set(document, turn);
+		await previous;
+		const done = () => {
+			if (messageTurns.get(document) === turn) messageTurns.delete(document);
+			release();
+		};
 		if (version(documentName, context.sub, context.email) !== context.version) {
+			done();
 			throw new Error('Draft access denied.');
 		}
+		releaseMessage.set(connection, done);
+	},
+	async afterHandleMessage({ connection }) {
+		releaseMessage.get(connection)?.();
+		releaseMessage.delete(connection);
 	},
 	async onLoadDocument({ documentName, document }) {
 		const row = byId.get(documentName);
 		if (!row) throw new Error('Draft does not exist.');
 		Y.applyUpdate(document, row.state as Uint8Array);
 	},
-	async beforeSync({ type, payload }) {
-		if (type !== 0 && payload.byteLength > 128 * 1024)
-			throw new Error('Draft update is too large.');
+	async beforeSync({ type, payload, document }) {
+		if (type === 1 || type === 2) validateDraftUpdate(document, payload);
 	},
 	async onStoreDocument({ documentName, document }) {
 		persist(documentName, document);
