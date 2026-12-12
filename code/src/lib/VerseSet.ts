@@ -1,6 +1,7 @@
 import type { Verse } from './Verse';
 import { requestSetMutation } from '$lib/setMutations';
 import { getDate } from '$lib/utils';
+import { isLocalPublishedSet } from '$lib/collaboration/publishedSet';
 
 export class VerseSet {
 	id: string;
@@ -28,6 +29,10 @@ export class VerseSet {
 	}
 
 	async delete() {
+		if (isLocalPublishedSet(this.id)) {
+			await this.deleteMetadata();
+			return;
+		}
 		const removals = await Promise.allSettled(this.verses.map((verse) => verse.deleteFromSet()));
 		try {
 			if (removals.some((result) => result.status === 'rejected')) {

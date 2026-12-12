@@ -35,8 +35,8 @@ export async function localCollaboration(event: Pick<RequestEvent, 'url' | 'cook
 		identity.email_verified === true && typeof identity.email === 'string'
 			? normalizeDraftEmail(identity.email)
 			: '';
-	const request = (path: string, method = 'GET', body?: string) =>
-		fetch(`${url.replace('ws:', 'http:')}/drafts${path}`, {
+	const send = (path: string, method = 'GET', body?: string) =>
+		fetch(`${url.replace('ws:', 'http:')}${path}`, {
 			method,
 			body,
 			headers: {
@@ -47,11 +47,15 @@ export async function localCollaboration(event: Pick<RequestEvent, 'url' | 'cook
 			},
 			signal: AbortSignal.timeout(2500)
 		});
+	const request = (path: string, method?: string, body?: string) =>
+		send(`/drafts${path}`, method, body);
 	return {
 		owner,
 		email,
 		url,
 		request,
+		published: (path = '', method?: string, body?: string) =>
+			send(`/published${path}`, method, body),
 		async list(): Promise<LocalDraft[]> {
 			const response = await request('');
 			if (!response.ok) throw new Error('Draft listing failed.');

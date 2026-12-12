@@ -22,11 +22,19 @@ Collaboration is disabled in production builds. After opening a draft online,
 the browser can restore its references from IndexedDB, including across an offline
 reload. Existing references can be reordered or removed offline. New lookups
 require a connection. Verse text is fetched for display and isn't stored in the
-offline draft. Publishing remains a later stage.
+offline draft.
+
+Once a draft is synced, its owner can choose **Publish set** in the set menu.
+The sync service freezes the ordered draft and saves a complete copy as a local
+verse set. It appears in the existing presentation sidebar and can be edited
+or deleted independently of the shared draft. A retry after an interrupted
+response reuses the same publication. Local publications use SQLite. Support
+for atomic publishing and whole-set deletion through the deployed gateway
+requires a verified gateway contract.
 
 Set `PLAYWRIGHT_COLLABORATION=1` and run
 `npm run test:browser -- tests/browser/collaboration.spec.ts` to run the two-session
-sync, access, offline recovery, and restart regression using local fixtures.
+sync, access, offline recovery, publishing, and restart regression using local fixtures.
 
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
 

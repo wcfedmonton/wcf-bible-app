@@ -25,6 +25,7 @@ export class DraftEditor {
 	private sessionId = $state('');
 	private loaded = $state(false);
 	private backup = $state(false);
+	private readyToPublish = $state(false);
 	status = $state('');
 
 	register(draft: LocalDraft) {
@@ -46,6 +47,10 @@ export class DraftEditor {
 
 	canSearch(id: string) {
 		return this.sessionId === id && this.connected;
+	}
+
+	canPublish(id: string) {
+		return this.isOwner(id) && this.canSearch(id) && this.readyToPublish;
 	}
 
 	forget(id: string, account: string) {
@@ -111,6 +116,7 @@ export class DraftEditor {
 
 		const updateStatus = () => {
 			if (disposed) return;
+			this.readyToPublish = online && this.connected && !pending && !provider?.hasUnsyncedChanges;
 			if (!this.connected || !online) {
 				this.status = this.loaded
 					? localSaved
@@ -180,6 +186,7 @@ export class DraftEditor {
 					revision++;
 					if (origin !== provider) {
 						pending = true;
+						this.readyToPublish = false;
 						saveFailed = false;
 						confirmation = undefined;
 					}
@@ -257,6 +264,7 @@ export class DraftEditor {
 			this.active = undefined;
 			this.sessionId = '';
 			this.connected = this.loaded = this.backup = false;
+			this.readyToPublish = false;
 			this.status = '';
 		};
 	}

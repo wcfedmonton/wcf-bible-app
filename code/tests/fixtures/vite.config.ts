@@ -10,6 +10,9 @@ import { installTopicSearchFixture } from './topic-search';
 
 export default defineConfig(
 	mergeConfig(appConfig, {
+		optimizeDeps: {
+			include: ['@hocuspocus/provider', 'fractional-indexing', 'yjs', 'zod']
+		},
 		resolve: {
 			alias:
 				process.env.COLLABORATION_LOCAL_SECRET === 'local-browser-fixture'

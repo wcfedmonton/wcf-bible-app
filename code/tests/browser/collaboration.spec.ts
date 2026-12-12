@@ -15,11 +15,12 @@ function references(page: Page) {
 	return page.locator('p').filter({ hasText: /^John 3:(1|3|4|16) \(NIV\)$/ });
 }
 
-test('two editor sessions sync edits and a fresh session restores the draft after restart', async ({
+test('two editors recover a shared draft and the owner publishes it exactly once', async ({
 	page,
 	browser,
 	baseURL
 }) => {
+	test.setTimeout(100_000);
 	const directory = await mkdtemp(join(tmpdir(), 'wcf-sync-'));
 	let service: ChildProcess | undefined;
 	const port = Number(new URL(baseURL!).port) + 1;
@@ -35,17 +36,20 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 			stdio: ['ignore', 'ignore', 'inherit']
 		});
 		await expect
-			.poll(async () => {
-				const response = await page.request
-					.get(`http://127.0.0.1:${port}/drafts`, {
-						headers: {
-							Authorization: 'Bearer local-browser-fixture',
-							'X-Local-Draft-Owner': 'startup'
-						}
-					})
-					.catch(() => undefined);
-				return response?.status();
-			})
+			.poll(
+				async () => {
+					const response = await page.request
+						.get(`http://127.0.0.1:${port}/drafts`, {
+							headers: {
+								Authorization: 'Bearer local-browser-fixture',
+								'X-Local-Draft-Owner': 'startup'
+							}
+						})
+						.catch(() => undefined);
+					return response?.status();
+				},
+				{ timeout: 20_000 }
+			)
 			.toBe(200);
 	}
 	async function stop() {
@@ -182,6 +186,60 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 		await expect(page.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
 		await page.getByRole('button', { name: /Sunday draft.*Shared draft/ }).click();
 		await expect(page.getByRole('status')).toContainText('2 editing');
+		const publishUrl = `/api/local-drafts/${id}/publish`;
+		expect(
+			(
+				await fresh.request.post(publishUrl, {
+					headers: origin,
+					data: { key: crypto.randomUUID() }
+				})
+			).status()
+		).toBe(403);
+
+		const shared = page.getByRole('button', { name: /Sunday draft.*Shared draft/ });
+		await shared.getByRole('button', { name: 'show more options' }).click();
+		await page.getByRole('button', { name: 'Publish set', exact: true }).click();
+		await page.route(
+			`**${publishUrl}`,
+			async (route) => {
+				const result = await route.fetch();
+				expect(result.ok()).toBe(true);
+				await route.abort();
+			},
+			{ times: 1 }
+		);
+		await page.getByRole('button', { name: 'Publish set', exact: true }).click();
+		await expect(page.getByRole('alert')).toBeVisible();
+		await page.getByRole('button', { name: 'Publish set', exact: true }).click();
+		await expect(page.getByRole('button', { name: /Sunday draft 3 verses/ })).toBeVisible();
+		const saved = (await readSets()).filter((set) => set.name === 'Sunday draft');
+		expect(saved).toHaveLength(1);
+		expect(saved[0].verses.map((verse) => [verse.verseReference, verse.translation])).toEqual([
+			['John 3:1', 'NIV'],
+			['John 3:3', 'NIV'],
+			['John 3:16', 'NIV']
+		]);
+		expect(
+			(
+				await fresh.request.delete(`/api/sets/${saved[0].id}`, {
+					headers: origin,
+					data: { item: { id: saved[0].id } }
+				})
+			).status()
+		).toBe(403);
+
+		const presentation = await page.context().newPage();
+		await presentation.goto('/');
+		await expect(presentation.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
+		await presentation.getByRole('button', { name: 'Open panel' }).click();
+		await presentation.getByRole('button', { name: 'Sunday draft', exact: true }).click();
+		await expect(presentation.getByText('John 3:1', { exact: true })).toBeVisible();
+		await presentation.getByRole('button', { name: 'next', exact: true }).click();
+		await expect(presentation.getByText('John 3:3', { exact: true })).toBeVisible();
+		await presentation.close();
+
+		await shared.click();
+		await expect(page.getByRole('status')).toContainText('2 editing');
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
 		await page.getByRole('button', { name: 'Remove editor@example.com' }).click();
 		await expect(fresh.getByText('Shared draft', { exact: true })).toHaveCount(0);
@@ -189,12 +247,17 @@ test('two editor sessions sync edits and a fresh session restores the draft afte
 		expect((await fresh.request.get(`/api/local-drafts/${id}/ticket`)).status()).toBe(403);
 		await page.getByRole('button', { name: 'Close menu' }).click();
 
-		const shared = page.getByRole('button', { name: /Sunday draft.*Shared draft/ });
 		await shared.getByRole('button', { name: 'show more options' }).click();
 		await page.getByRole('button', { name: 'Delete', exact: true }).click();
 		await page.getByRole('button', { name: 'Delete set', exact: true }).click();
 		await expect(shared).toHaveCount(0);
 		expect(await readDrafts()).toHaveLength(0);
+		expect(await readSets()).toHaveLength(2);
+		const removeSnapshot = await page.request.delete(`/api/sets/${saved[0].id}`, {
+			headers: origin,
+			data: { item: { id: saved[0].id } }
+		});
+		expect(removeSnapshot.ok()).toBe(true);
 		expect(await readSets()).toHaveLength(1);
 	} finally {
 		await otherContext.close();

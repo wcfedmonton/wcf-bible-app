@@ -5,6 +5,8 @@ import { z } from 'zod';
 import * as Y from 'yjs';
 import { VerseDraft } from '../src/lib/collaboration/verseDraft';
 import { normalizeDraftEmail } from '../src/lib/collaboration/localDraft';
+import { isLocalPublishedSet } from '../src/lib/collaboration/publishedSet';
+import { publicationStore } from './publication-store';
 
 const secret = process.env.COLLABORATION_LOCAL_SECRET;
 const origin = process.env.COLLABORATION_LOCAL_ORIGIN;
@@ -69,6 +71,7 @@ const addDraft = db.prepare(`
 const save = db.prepare(
 	'UPDATE drafts SET name = ?, lastEdited = ?, state = ? WHERE id = ? AND deleted = 0'
 );
+const publications = publicationStore(db);
 
 const emailSchema = z.string().transform(normalizeDraftEmail).pipe(z.string().email().max(254));
 const seedInput = z.object({
@@ -196,7 +199,73 @@ const server = new Server<Ticket>({
 				typeof nameHeader === 'string' ? Buffer.from(nameHeader, 'base64url').toString() : '';
 			if (ownerName) updateOwner.run(ownerName, sub, ownerName);
 			const method = request.method;
-			if (resource !== 'drafts') send(404);
+			if (resource === 'published' && !id && method === 'GET') {
+				send(200, publications.list(sub));
+			} else if (resource === 'published' && isLocalPublishedSet(id ?? '') && !action) {
+				if (method === 'DELETE') send(publications.mutate(sub, id, method));
+				else if (method === 'POST')
+					send(publications.mutate(sub, id, method, await readJson(request)));
+				else send(405);
+			} else if (
+				resource === 'published' &&
+				isLocalPublishedSet(id ?? '') &&
+				action === 'verses' &&
+				(method === 'POST' || method === 'DELETE')
+			) {
+				send(publications.mutate(sub, id, method, await readJson(request)));
+			} else if (
+				resource === 'drafts' &&
+				id &&
+				method === 'POST' &&
+				(action === 'publish' || action === 'complete')
+			) {
+				const { key, texts } = z
+					.object({
+						key: z.string().uuid(),
+						texts: z.array(z.string().min(1).max(16_000)).max(500).optional()
+					})
+					.parse(await readJson(request, 1024 * 1024));
+				const prior = publications.find(sub, id, key);
+				const draft = byId.get(id);
+				if (prior?.deleted) send(404);
+				else if (prior?.set) send(200, { set: prior.set });
+				else if (!draft || draft.owner !== sub) send(403);
+				else if (action === 'publish') {
+					if (prior) send(200, prior);
+					else {
+						const doc = new Y.Doc();
+						try {
+							Y.applyUpdate(doc, draft.state as Uint8Array);
+							const model = new VerseDraft(doc);
+							const verses = model.verses.map(({ reference, translation }) => ({
+								reference,
+								translation
+							}));
+							if (!verses.length || verses.length > 500)
+								send(400, { message: 'Publish a draft with 1 to 500 verses.' });
+							else send(200, publications.begin(sub, id, key, model.name, verses));
+						} finally {
+							doc.destroy();
+						}
+					}
+				} else if (!prior || !texts || texts.length !== prior.verses.length) send(400);
+				else {
+					const set = {
+						id: prior.id,
+						name: prior.name,
+						lastEdited: new Date().toISOString(),
+						verses: prior.verses.map(({ reference, translation }, index) => ({
+							verseReference: reference,
+							translation,
+							orderId: index + 1,
+							verseSetId: prior.id,
+							text: texts[index]
+						}))
+					};
+					if (publications.complete(set)) send(200, { set });
+					else send(409, { message: 'The publication was interrupted. Try again.' });
+				}
+			} else if (resource !== 'drafts') send(404);
 			else if (!id && method === 'GET') send(200, visible.all(sub, sub, email));
 			else if (!id && method === 'POST') {
 				const { source, name, verses, email: recipient } = seedInput.parse(await readJson(request));
@@ -296,12 +365,12 @@ const server = new Server<Ticket>({
 	}
 });
 
-async function readJson(request: AsyncIterable<Buffer>) {
+async function readJson(request: AsyncIterable<Buffer>, limit = 128 * 1024) {
 	const chunks: Buffer[] = [];
 	let size = 0;
 	for await (const chunk of request) {
 		size += chunk.length;
-		if (size > 128 * 1024) throw new SyntaxError('Request is too large.');
+		if (size > limit) throw new SyntaxError('Request is too large.');
 		chunks.push(chunk);
 	}
 	return JSON.parse(Buffer.concat(chunks).toString());

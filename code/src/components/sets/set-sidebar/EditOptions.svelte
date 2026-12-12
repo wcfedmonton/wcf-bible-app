@@ -9,6 +9,7 @@
 	const setWrite = getContext<SetMutationState>('setWrite');
 	const drafts = getContext<DraftEditor>(draftEditorContext);
 	const confirmDelete = getContext<(set: VerseSet) => void>('confirmDraftDeletion');
+	const confirmPublish = getContext<(set: VerseSet) => void>('confirmDraftPublication');
 
 	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
 	const lastSetToOpenEdit = getContext<ContextValue<string>>('lastSetToOpenEdit');
@@ -20,7 +21,7 @@
 </script>
 
 <div
-	class="absolute right-0 z-1 w-[9rem] h-15 mt-[-0.5rem] rounded-sm border-solid border-1 border-border_accent bg-[#222222]"
+	class="absolute right-0 z-1 w-[9rem] mt-[-0.5rem] rounded-sm border-solid border-1 border-border_accent bg-[#222222]"
 >
 	{#if !shared || drafts.canEdit(setId)}
 		<Option
@@ -28,6 +29,16 @@
 			eventHandler={() => {
 				lastSetToOpenEdit.value = '';
 				setNameInputDisabled.value = false;
+			}}
+		/>
+	{/if}
+	{#if shared && drafts.isOwner(setId)}
+		<Option
+			title="Publish set"
+			disabled={!drafts.canPublish(setId) || !verseSetReference.value.verses.length}
+			eventHandler={() => {
+				lastSetToOpenEdit.value = '';
+				confirmPublish(verseSetReference.value);
 			}}
 		/>
 	{/if}

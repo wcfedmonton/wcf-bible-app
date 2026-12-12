@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { collaborationResponse, localCollaboration } from '$lib/server/localCollaboration';
+import { publishDraft } from '$lib/server/publishDraft';
 import type { RequestHandler } from './$types';
 
 const forward: RequestHandler = async (event) => {
@@ -10,6 +11,10 @@ const forward: RequestHandler = async (event) => {
 	if (method !== 'GET' && event.request.headers.get('origin') !== event.url.origin) error(403);
 	const local = await localCollaboration(event);
 	if (!local) error(401);
+	if (action === 'publish' && method === 'POST') {
+		const input = await event.request.json().catch(() => null);
+		return publishDraft(local, id!, input?.key);
+	}
 	if (
 		!(
 			action === 'access' ||
@@ -30,3 +35,4 @@ const forward: RequestHandler = async (event) => {
 export const GET = forward;
 export const PUT = forward;
 export const DELETE = forward;
+export const POST = forward;

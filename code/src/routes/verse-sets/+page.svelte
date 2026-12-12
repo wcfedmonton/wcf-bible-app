@@ -76,6 +76,14 @@
 	let deleting = $state<VerseSet>();
 	let deletePending = $state(false);
 	let deleteError = $state('');
+	let publishing = $state<VerseSet>();
+	let publishPending = $state(false);
+	let publishError = $state('');
+	setContext('confirmDraftPublication', (set: VerseSet) => {
+		if (!drafts.canPublish(set.id)) return;
+		publishing = set;
+		publishError = '';
+	});
 	setContext('confirmDraftDeletion', (set: VerseSet) => {
 		if (!drafts.isOwner(set.id)) return;
 		deleting = set;
@@ -141,6 +149,42 @@
 		drafts.forget(id, account);
 		verseSets.value = verseSets.value.filter((set) => set.id !== id);
 		if (shareSource?.id === id) shareSource = undefined;
+		if (publishing?.id === id && !publishPending) publishing = undefined;
+	}
+
+	async function publish() {
+		if (!publishing || publishPending || !drafts.canPublish(publishing.id)) return;
+		const id = publishing.id;
+		const storageKey = `wcf-publish:${account}:${id}`;
+		publishPending = true;
+		publishError = '';
+		try {
+			const key = localStorage.getItem(storageKey) ?? crypto.randomUUID();
+			localStorage.setItem(storageKey, key);
+			const response = await fetch(`/api/local-drafts/${id}/publish`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ key })
+			});
+			const outcome = await response.json().catch(() => ({}));
+			if (!response.ok) throw new Error(outcome.message || 'Could not publish the set. Try again.');
+			const set = outcome.set as import('$lib/utils').VerseSet;
+			const saved = new VerseSet(
+				set.id,
+				set.name,
+				set.lastEdited,
+				set.verses.map((verse) => new Verse(verse))
+			);
+			if (!verseSets.value.some((entry) => entry.id === saved.id)) verseSets.value.push(saved);
+			selectedVerseSetId.value = saved.id;
+			localStorage.removeItem(storageKey);
+			publishing = undefined;
+		} catch (error) {
+			publishError =
+				error instanceof Error ? error.message : 'Could not publish the set. Try again.';
+		} finally {
+			publishPending = false;
+		}
 	}
 
 	async function deleteDraft() {
@@ -244,6 +288,30 @@
 				action="Delete set"
 				disabledCondition={deletePending}
 				eventHandler={deleteDraft}
+			/>
+		</Modal>
+	{/if}
+
+	{#if publishing}
+		<Modal
+			modalTitle="Publish Verse Set"
+			bind:showModal={
+				() => true,
+				(open) => {
+					if (!open && !publishPending) publishing = undefined;
+				}
+			}
+		>
+			<p class="font-serif font-semibold italic">{publishing.name}</p>
+			<p>{publishing.verses.length} {publishing.verses.length === 1 ? 'verse' : 'verses'}</p>
+			<p class="text-extra_light_grey">
+				Publish a copy of the synced draft. Offline changes on other devices may arrive later.
+			</p>
+			{#if publishError}<p role="alert" class="text-error_red">{publishError}</p>{/if}
+			<FooterButton
+				action="Publish set"
+				disabledCondition={publishPending || !drafts.canPublish(publishing.id)}
+				eventHandler={publish}
 			/>
 		</Modal>
 	{/if}
