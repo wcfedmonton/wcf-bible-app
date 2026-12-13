@@ -7,24 +7,35 @@
 	import type { ContextValue } from '$lib/utils';
 
 	let { set = $bindable() } = $props<{ set: VerseSet }>();
-	setContext('verseSetReference', { value: set });
-	const verseSetReference = getContext<ContextValue<VerseSet>>('verseSetReference');
+	setContext('verseSetReference', {
+		get value() {
+			return set;
+		}
+	});
 
 	let setNameInputDisabled = $state({ value: true });
 	setContext('setNameInputDisabled', setNameInputDisabled);
 
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
-	let selected = $derived(set.id === selectedVerseSetId.value);
+	const selected = $derived(set.id === selectedVerseSetId.value);
 
-	const verseSets = getContext<ContextValue<VerseSet[]>>('verseSets');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
 	const lastSetToOpenEdit = getContext<ContextValue<string>>('lastSetToOpenEdit');
+	const searchResults = getContext<ContextValue<unknown[]>>('searchResults');
+	const searchQuery = getContext<ContextValue<string>>('searchQuery');
+	const viewingSearchResults = getContext<ContextValue<boolean>>('viewingSearchResults');
+
+	function select() {
+		if (selected) return;
+		selectedVerseSetId.value = set.id;
+		searchResults.value = [];
+		searchQuery.value = '';
+		viewingSearchResults.value = false;
+	}
 </script>
 
 <svelte:window
 	onclick={() => {
 		lastSetToOpenEdit.value = '';
-		verseSetReference.value = set;
 		setNameInputDisabled.value = true;
 	}}
 />
@@ -32,16 +43,10 @@
 <div
 	role="button"
 	tabindex="0"
-	onclick={() => {
-		selectedVerseSetId.value = set.id;
-		selectedVerseSet.value = verseSets.value.find((set) => set.id === selectedVerseSetId.value)!;
-
-		// clear the search results shown (if any), so that they don't interfere with the new verse set's state
-		searchResults.value = [];
-
-		searchQuery.value = ''; // clear the search query
+	onclick={select}
+	onkeydown={(e) => {
+		if (e.key === 'Enter' && e.target === e.currentTarget) select();
 	}}
-	onkeydown={(e) => e.key === 'Enter' && (selected = !selected)}
 	class:border-l-2={selected}
 	class:border-l-accent_btn={selected}
 	class:bg-verse_set_selected={selected}

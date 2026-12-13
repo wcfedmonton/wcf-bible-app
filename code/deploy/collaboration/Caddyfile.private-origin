@@ -1,0 +1,11 @@
+:80 {
+	handle /sync {
+		reverse_proxy collaboration:4176
+	}
+
+	handle_path /control/* {
+		reverse_proxy collaboration:4176
+	}
+
+	respond 404
+}

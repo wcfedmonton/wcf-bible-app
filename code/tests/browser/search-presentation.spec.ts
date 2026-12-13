@@ -304,7 +304,7 @@ test('editor searches survive outside clicks until the query is cleared (SEARCH-
 	});
 
 	const field = page.getByRole('textbox');
-	const outside = page.getByText('CURRENT VERSES IN SET', { exact: true });
+	const outside = page.getByText('John 3:1 (NIV)', { exact: true });
 	const result = page.getByText('John 3:16 (NIV)', { exact: true });
 	await field.fill('John 3:16');
 	const requested = page.waitForRequest('**/api/verses?*');

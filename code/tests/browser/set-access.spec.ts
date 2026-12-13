@@ -36,6 +36,11 @@ test('a second signed-in session cannot mutate a set it does not own (SET-04)', 
 		expect(await owner.readSets()).toEqual([owner.seed]);
 		expect(await other.readSets()).toEqual([other.seed]);
 		expect([403, 404]).toContain(response.status());
+		const deleteResponse = await otherPage.request.delete(`/api/sets/${owner.seed.id}`, {
+			data: { item: { id: owner.seed.id } }
+		});
+		expect([403, 404]).toContain(deleteResponse.status());
+		expect(await owner.readSets()).toEqual([owner.seed]);
 	} finally {
 		await otherContext.close();
 	}

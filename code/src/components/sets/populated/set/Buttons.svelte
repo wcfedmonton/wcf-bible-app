@@ -4,7 +4,13 @@
 	import { VerseSet } from '$lib/VerseSet';
 	import type { ContextValue } from '$lib/utils';
 	import { runSetMutation, type SetMutationState } from '$lib/setMutations';
+	import {
+		DraftVerseRow,
+		draftEditorContext,
+		type DraftEditor
+	} from '$lib/collaboration/editor.svelte';
 	const setWrite = getContext<SetMutationState>('setWrite');
+	const drafts = getContext<DraftEditor>(draftEditorContext);
 
 	let { verses, verse }: { verses: Verse[]; verse: Verse } = $props();
 
@@ -46,6 +52,10 @@
 	let index = $derived(verses.indexOf(verse));
 
 	async function moveVerse(offset: number) {
+		if (verse instanceof DraftVerseRow) {
+			drafts.move(verse.verseSetId, verse.entryId, offset);
+			return;
+		}
 		const neighbor = verses[index + offset];
 		if (!neighbor) return;
 		await runSetMutation(
@@ -83,6 +93,10 @@
 	}
 
 	async function deleteVerse() {
+		if (verse instanceof DraftVerseRow) {
+			drafts.remove(verse.verseSetId, verse.entryId);
+			return;
+		}
 		await runSetMutation(setWrite, 'Could not delete the verse. Try again.', async () => {
 			const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
 			if (!set) return;
@@ -108,7 +122,9 @@
 	{#each [upArrow, downArrow, trashCan] as icon, index (index)}
 		<button
 			aria-label="verse set action"
-			disabled={setWrite.pending || eventHandlers[index].disabledCondition}
+			disabled={setWrite.pending ||
+				eventHandlers[index].disabledCondition ||
+				(verse instanceof DraftVerseRow && !drafts.canEdit(verse.verseSetId))}
 			onclick={eventHandlers[index].action}
 			class="group cursor-pointer flex flex-row justify-center items-center w-7 h-5 border rounded-sm border-border_accent {eventHandlers[
 				index

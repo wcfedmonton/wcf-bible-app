@@ -1,0 +1,18 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY scripts ./scripts
+COPY src/lib ./src/lib
+RUN npm run build:collaboration -- --packages=bundle --external:bufferutil --external:utf-8-validate \
+  --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production COLLABORATION_SERVICE_MODE=hosted COLLABORATION_SERVICE_BIND=0.0.0.0 COLLABORATION_SERVICE_DB=/data/collaboration.sqlite
+COPY --from=build /app/dist-collaboration/service.mjs ./service.mjs
+COPY --from=build /app/dist-collaboration/backup.mjs ./backup.mjs
+RUN mkdir /data && chown node:node /data
+USER node
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:4176/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["node", "service.mjs"]

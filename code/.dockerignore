@@ -1,0 +1,9 @@
+node_modules
+.svelte-kit
+.git
+.env*
+.collaboration.sqlite*
+dist-collaboration
+test-results
+playwright-report
+build

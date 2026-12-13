@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, mergeConfig } from 'vite';
 import appConfig from '../../vite.config';
 import { installApiBibleFixture } from './api-bible';
@@ -9,6 +10,15 @@ import { installTopicSearchFixture } from './topic-search';
 
 export default defineConfig(
 	mergeConfig(appConfig, {
+		optimizeDeps: {
+			include: ['@hocuspocus/provider', 'fractional-indexing', 'yjs', 'zod']
+		},
+		resolve: {
+			alias:
+				process.env.COLLABORATION_LOCAL_SECRET === 'local-browser-fixture'
+					? { 'aws-jwt-verify': fileURLToPath(new URL('./collaboration-auth.ts', import.meta.url)) }
+					: {}
+		},
 		plugins: [
 			{
 				name: 'browser-test-fixtures',

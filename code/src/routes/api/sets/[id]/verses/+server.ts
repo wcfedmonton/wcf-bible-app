@@ -1,6 +1,8 @@
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
 import { proxySetRequest } from '$lib/server/setGateway';
+import { isLocalPublishedSet } from '$lib/collaboration/publishedSet';
+import { localPublishedMutation } from '$lib/server/localPublishedMutation';
 
 const key = z.object({ verseSetId: z.string().min(1), orderId: z.number().finite() });
 const verse = key.extend({
@@ -9,7 +11,8 @@ const verse = key.extend({
 	verseReference: z.string().min(1)
 });
 
-const updateVerse: RequestHandler = async ({ request, params, cookies, fetch }) => {
+const updateVerse: RequestHandler = async (event) => {
+	const { request, params, cookies, fetch } = event;
 	if (!cookies.get('idToken'))
 		return Response.json({ message: 'Sign in required.' }, { status: 401 });
 	const body = await request.json().catch(() => undefined);
@@ -21,6 +24,8 @@ const updateVerse: RequestHandler = async ({ request, params, cookies, fetch }) 
 		);
 	}
 
+	if (isLocalPublishedSet(params.id))
+		return localPublishedMutation(event, `/${params.id}/verses`, parsed.data);
 	return proxySetRequest(fetch, `/sets/${encodeURIComponent(params.id)}/verses`, {
 		method: request.method,
 		body: JSON.stringify({ item: parsed.data, tableName: 'Verses' })

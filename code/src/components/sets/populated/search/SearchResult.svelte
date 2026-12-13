@@ -5,6 +5,8 @@
 	import { getContext } from 'svelte';
 	import { VerseSet } from '$lib/VerseSet';
 	import { getDate, type ContextValue } from '$lib/utils';
+	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
+	const drafts = getContext<DraftEditor>(draftEditorContext);
 
 	const { searchResult, index }: { searchResult: Verse; index: number } = $props();
 
@@ -40,10 +42,18 @@
 		<Button
 			icon={add}
 			prompt="Add"
-			disabledCondition={addState.pending}
+			disabledCondition={addState.pending ||
+				(drafts.isDraft(searchResult.verseSetId) && !drafts.canSearch(searchResult.verseSetId))}
 			eventHandler={async () => {
 				const set = verseSets.value.find((entry) => entry.id === selectedVerseSetId.value);
 				if (addState.pending || !set || searchResult.verseSetId !== set.id) return;
+				if (drafts.isDraft(set.id)) {
+					drafts.add(set.id, {
+						reference: searchResult.verseReference,
+						translation: searchResult.translation
+					});
+					return;
+				}
 
 				addState.pending = true;
 				addState.error = '';

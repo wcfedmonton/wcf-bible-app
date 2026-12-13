@@ -4,6 +4,7 @@
 	import { loadSearchPreviews, searchErrorMessage } from '$lib/bible/searchPreviews';
 	import { generateAutoSuggestions } from '$lib/bible/suggestionUtils';
 	import { getTranslations, type ContextValue, type Verse } from '$lib/utils';
+	import { draftEditorContext, type DraftEditor } from '$lib/collaboration/editor.svelte';
 
 	let { selectedTranslation = $bindable() }: { selectedTranslation: string } = $props();
 
@@ -18,8 +19,12 @@
 	const queryCopy = getContext<ContextValue<string>>('queryCopy');
 	const searchQuery = getContext<ContextValue<string>>('searchQuery');
 	const searchResults = getContext<ContextValue<Verse[]>>('searchResults');
-	const selectedVerseSet = getContext<ContextValue<VerseSet>>('selectedVerseSet');
+	const selectedVerseSet = getContext<ContextValue<VerseSet | undefined>>('selectedVerseSet');
 	const selectedVerseSetId = getContext<ContextValue<string>>('selectedVerseSetId');
+	const drafts = getContext<DraftEditor>(draftEditorContext);
+	const searchUnavailable = $derived(
+		drafts.isDraft(selectedVerseSetId.value) && !drafts.canSearch(selectedVerseSetId.value)
+	);
 	const viewingSearchResults = $derived(getContext<ContextValue<boolean>>('viewingSearchResults'));
 
 	function cancelSearch() {
@@ -47,9 +52,8 @@
 
 	async function updateSearchResults() {
 		const query = searchQuery.value.trim();
-		if (!query || loading) return;
-
 		const set = selectedVerseSet.value;
+		if (!query || loading || !set || searchUnavailable) return;
 		const translation = selectedTranslation;
 		const controller = new AbortController();
 		request = controller;
@@ -58,7 +62,7 @@
 		error = '';
 		const isCurrent = () =>
 			!signal.aborted &&
-			selectedVerseSet.value.id === set.id &&
+			selectedVerseSet.value?.id === set.id &&
 			selectedTranslation === translation &&
 			searchQuery.value.trim() === query;
 
@@ -159,7 +163,8 @@
 		oninput={(event) => {
 			if (!event.currentTarget.value.trim()) clearResults();
 		}}
-		disabled={loading}
+		disabled={loading || searchUnavailable}
+		placeholder={searchUnavailable ? 'Connect to look up verses' : undefined}
 		onkeydown={({ key, isComposing }) => {
 			if (key === 'Enter' && !isComposing) void updateSearchResults();
 		}}

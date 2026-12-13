@@ -1,5 +1,5 @@
 <script lang="ts">
-	const { title, eventHandler } = $props();
+	const { title, eventHandler, disabled = false } = $props();
 
 	const rewrite = `
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="ml-2 text-extra_light_grey">
@@ -13,17 +13,23 @@
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
         </svg>`;
 
-	const icon = title === 'Rename' ? rewrite : trash;
+	const publish = `
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="ml-2 text-extra_light_grey">
+            <path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"></path>
+        </svg>`;
+
+	const icons = { Rename: rewrite, Delete: trash, 'Publish set': publish };
 </script>
 
 <button
+	{disabled}
 	onclick={(e) => {
 		eventHandler();
 		e.stopPropagation();
 	}}
-	class="cursor-pointer w-full h-[50%] flex flex-row items-center gap-3 hover:bg-[#333333]"
+	class="cursor-pointer w-full h-7.5 flex flex-row items-center gap-3 hover:bg-[#333333] disabled:cursor-default disabled:opacity-50"
 >
-	{@html icon}
+	{@html icons[title as keyof typeof icons] ?? ''}
 
 	<p class="text-extra_light_grey">{title}</p>
 </button>

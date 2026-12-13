@@ -1,0 +1,164 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Isolated Logos API staging deployment for the collaboration pilot
+
+Parameters:
+  StagingUserPoolArn:
+    Type: String
+    Default: ""
+    Description: Optional ARN for an existing staging Cognito user pool
+
+Conditions:
+  CreateStagingPool: !Equals [!Ref StagingUserPoolArn, ""]
+
+Resources:
+  StagingUserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: CreateStagingPool
+    Properties:
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+  RehearsalClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: CreateStagingPool
+    Properties:
+      UserPoolId: !Ref StagingUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        [ALLOW_ADMIN_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+  StagingApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: staging
+      Auth:
+        DefaultAuthorizer: StagingCognito
+        Authorizers:
+          StagingCognito:
+            UserPoolArn:
+              !If [
+                CreateStagingPool,
+                !GetAtt StagingUserPool.Arn,
+                !Ref StagingUserPoolArn,
+              ]
+  VerseSets:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: userId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: id, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: userId-index
+          KeySchema:
+            - { AttributeName: userId, KeyType: HASH }
+          Projection: { ProjectionType: KEYS_ONLY }
+  Verses:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: verseSetId, AttributeType: S }
+        - { AttributeName: orderId, AttributeType: N }
+      KeySchema:
+        - { AttributeName: verseSetId, KeyType: HASH }
+        - { AttributeName: orderId, KeyType: RANGE }
+  Gateway:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: index.handler
+      CodeUri: .
+      Timeout: 25
+      Environment:
+        Variables:
+          VERSE_SETS_TABLE: !Ref VerseSets
+          VERSES_TABLE: !Ref Verses
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DeleteItem
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt VerseSets.Arn
+                - !Sub "${VerseSets.Arn}/index/userId-index"
+                - !GetAtt Verses.Arn
+      Events:
+        Capabilities:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: GET,
+              Path: /collaboration/capabilities,
+            }
+        Publish:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: PUT,
+              Path: "/collaboration/publications/{setId}",
+            }
+        DeletePublication:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: DELETE,
+              Path: "/collaboration/sets/{setId}",
+            }
+        ListSets:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: GET,
+              Path: "/users/{id}/sets",
+            }
+        CreateSet:
+          Type: Api
+          Properties: { RestApiId: !Ref StagingApi, Method: POST, Path: /sets }
+        UpdateSet:
+          Type: Api
+          Properties:
+            { RestApiId: !Ref StagingApi, Method: PUT, Path: "/sets/{id}" }
+        DeleteSet:
+          Type: Api
+          Properties:
+            { RestApiId: !Ref StagingApi, Method: DELETE, Path: "/sets/{id}" }
+        WriteVerse:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: POST,
+              Path: "/sets/{id}/verses",
+            }
+        DeleteVerse:
+          Type: Api
+          Properties:
+            {
+              RestApiId: !Ref StagingApi,
+              Method: DELETE,
+              Path: "/sets/{id}/verses",
+            }
+
+Outputs:
+  GatewayEndpoint:
+    Value: !Sub "https://${StagingApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/staging"
+  RehearsalUserPoolId:
+    Condition: CreateStagingPool
+    Value: !Ref StagingUserPool
+  RehearsalClientId:
+    Condition: CreateStagingPool
+    Value: !Ref RehearsalClient
