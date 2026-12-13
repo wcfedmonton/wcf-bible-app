@@ -11,6 +11,9 @@ async function openSearchDialog(page: Page) {
 }
 
 test('shows the successful previews for “be still?” when one preview fails', async ({ page }) => {
+	await page.route('**/api/references?*', (route) =>
+		route.fulfill({ json: { suggestions: ['Nehemiah 8:11', 'Psalms 46:10'] } })
+	);
 	await page.route('**/api/verses?*', (route) => {
 		const { searchParams } = new URL(route.request().url());
 		return searchParams.has('verse') && searchParams.get('query') === 'Neh.8'
@@ -19,7 +22,12 @@ test('shows the successful previews for “be still?” when one preview fails',
 	});
 
 	const dialog = await openSearchDialog(page);
+	const failedPreview = page.waitForResponse((response) => {
+		const url = new URL(response.url());
+		return url.pathname === '/api/verses' && url.searchParams.get('query') === 'Neh.8';
+	});
 	await dialog.getByRole('searchbox').fill('be still?');
+	expect((await failedPreview).status()).toBe(503);
 	const result = dialog.getByRole('button', { name: 'Psalms 46:10', exact: true });
 	await expect(result).toBeVisible();
 	await expect(result).not.toContainText('→');

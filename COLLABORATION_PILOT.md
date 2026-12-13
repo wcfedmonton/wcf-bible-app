@@ -30,6 +30,18 @@ One Windows loopback run using Node 24.13.0 and Edge 159.0.4402.55 produced thes
 
 The unit suite exercises 1,000 seeded Yjs merge scenarios. The browser check covers direct access grants, offline editing, a dropped publish response and retry, presentation order, restoring a live backup, and switching collaboration off and on. CI runs the functional checks. Run performance measurements separately so runner load does not become a release gate.
 
+The latest Windows loopback run used Node 24.13.0 and Chrome 158.0.8127.108 with Playwright trace capture disabled. It measured 60 ms median and 69 ms p95 across 200 remote edits. Ten reconnect trials, each with 20 queued edits, measured 1,407 ms median and 1,428 ms p95. Both browser contexts ran on one device.
+
+## Delivery exit checks
+
+| Phase | Verification |
+| --- | --- |
+| Merge prototype | 1,000 seeded divergent sequences check convergence, unique entry IDs, independent adds, and delete-versus-move behavior. |
+| Editor and sync service | Independent browser contexts check live editing and reopening a draft after process restart. |
+| Access and offline | Browser checks cover grants before sign-in, normalized duplicate grants, mismatched and unverified email, revoked and expired tickets, rejected updates, offline reload, failed durable saves, and queued edits after deletion. |
+| Publish and integrate | Local checks exercise SQLite failure before preparation and during commit, a lost publish response, a prepared publication racing deletion, and presentation order. Run the gateway exercise against staging to verify deployment-specific authorization and retry. |
+| Pilot and benchmark | The loopback drill exercises backup, restore, pause, and resume. Run the hosted restore and rollback drill with two verified accounts, then record the physical devices, network, and timing samples separately. |
+
 ## Back up and restore
 
 Run from `code/`. Use the database path configured for the sync service if it differs from the default.
@@ -72,6 +84,19 @@ The hosted path is off unless the app opts in and its gateway advertises both at
 
 ### Gateway contract
 
+The [staging Lambda stack](lambda/collaboration/template.yaml) creates a Cognito-protected REST API and two new DynamoDB tables. By default it creates a dedicated Cognito pool and an admin-only client for the API rehearsal. Set `StagingUserPoolArn` to use an existing staging pool. Keep the entire API on this stack during the pilot, including regular list and mutation routes. They enforce the same ownership and visibility rules as the publication routes. The stack leaves the existing Logos production API and tables untouched.
+
+From `lambda/collaboration/`, validate and deploy into the staging AWS environment with AWS SAM.
+
+```sh
+sam validate --lint
+sam deploy --guided
+```
+
+Use the stack's `GatewayEndpoint` output for both `STAGING_GATEWAY_ENDPOINT` and the staging app's `GATEWAY_ENDPOINT`. The Lambda stages ordered verses in conditional DynamoDB transactions. Its final metadata update adds the publisher to the regular sets index, exposing the snapshot only after the verse writes finish. The listing tolerates stale index rows and reads verses consistently. The rehearsal allows time for a new set to propagate to that index. Owner deletion hides the metadata before cleaning up the verses, and the tombstone makes cleanup retryable and prevents a replay from restoring the set.
+
+Run the handler's storage fault tests locally with `node --test lambda/collaboration/handler.test.mjs` from the repository root.
+
 Run the read-only capability check from `code/` with `STAGING_GATEWAY_ENDPOINT`
 and `STAGING_GATEWAY_ID_TOKEN` supplied to the process.
 
@@ -79,17 +104,25 @@ and `STAGING_GATEWAY_ID_TOKEN` supplied to the process.
 node --import tsx scripts/check-staging-gateway.ts
 ```
 
-A passing capability check is the prerequisite for the write rehearsal. Use a disposable staging draft and two staging accounts. Interrupt the publication response after the gateway commits, retry with the same request key, and verify through the normal set listing and presenter that exactly one complete set exists. Attempt whole-set deletion as the second account and verify the snapshot and all verses still exist, then delete as the owner and verify a retry leaves the set gone.
+A passing capability check is the prerequisite for the write rehearsal. Set `STAGING_GATEWAY_OTHER_ID_TOKEN` to a Cognito ID token for a second staging account, then run:
+
+```sh
+node --import tsx scripts/check-staging-gateway.ts --exercise
+```
+
+The exercise creates a uniquely named two-verse set, discards the first successful publication response, and retries with the same set ID. It checks that only the owner sees one complete snapshot before and after retry, confirms the second account cannot delete it, and checks that owner deletion and retries leave it gone. On failure it attempts cleanup and prints the set ID for follow-up. This exercises retry after commit. Keep the separate two-account browser rehearsal for the app and presenter, and use gateway-side fault injection to verify behavior when storage fails before or during commit.
 
 Paths below are relative to `GATEWAY_ENDPOINT`, which must use HTTPS in hosted mode. Every request carries the caller's Cognito ID token in the same Authorization header format as the existing gateway. The gateway must verify the token and authorize the resource against the stored owner.
 
 | Operation | Required behavior |
 | --- | --- |
 | `GET /collaboration/capabilities` | Return `{ "version": 1, "atomicPublication": true, "ownerConditionalDeletion": true }` only when both operations are implemented. The app leaves hosted collaboration off if this check fails. |
-| `PUT /collaboration/publications/{setId}` | Accept `{ set }` with a stable UUID and ordered verse rows. Derive the owner from the verified subject. Persist the set and its verses all at once or use a visibility marker that keeps the set hidden until complete. Return `{ set }` only after commit. An identical retry must return the same regular set and must respect any later deletion. The regular set listing used by the presenter must return the committed set. |
+| `PUT /collaboration/publications/{setId}` | Accept `{ set }` with a stable UUID and ordered verse rows. Derive the owner from the verified subject. Persist the set and its verses all at once or use a visibility marker that keeps the set hidden until complete. Return `{ set }` with the complete snapshot only after commit. An identical retry must return the same regular set. After that set is deleted, return HTTP 410 for the original publication ID. The regular set listing used by the presenter must return the committed set. |
 | `DELETE /collaboration/sets/{setId}` | Authorize the owner before any write. Delete the set and verses atomically or durably hide the set before retryable cleanup. Deny a non-owner without changing any data. An owner retry after an ambiguous response must be safe. |
 
-The sync service saves the immutable snapshot and retry ID before the app hands the copy off to the hosted gateway. A failed handoff remains retryable with the same ID and payload. Hosted presentation reads the regular set from the gateway after confirmation. The current checkout contains the client contract and local verification. A deployed gateway and real two-account rehearsal are external checks.
+The sync service saves the immutable snapshot and retry ID before the app hands the copy off to the hosted gateway. A failed handoff remains retryable with the same ID and payload. Hosted presentation reads the regular set from the gateway after confirmation. Repeat the live gateway rehearsal before enabling collaboration against a new gateway deployment.
+
+Check `https://<sync-host>/control/healthz` after starting or pausing the sync service. Its response reports database readiness and whether collaboration is enabled. The app SSR log emits `collaboration.publication` with duration, HTTP status, and final outcome. A hosted `committed` event means the gateway confirmed the full snapshot. The sync service logs its own request timings, status codes, and room counts. These events exclude account details, tokens, and verse content.
 
 ### Hosted backup and restore drill
 

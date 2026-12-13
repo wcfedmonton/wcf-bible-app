@@ -8,7 +8,10 @@ import { VerseDraft } from '../src/lib/collaboration/verseDraft';
 import { normalizeDraftEmail } from '../src/lib/collaboration/localDraft';
 import { isLocalPublishedSet } from '../src/lib/collaboration/publishedSet';
 import { publicationStore } from './publication-store';
-import { validateDraftUpdate } from '../src/lib/collaboration/validateDraftUpdate';
+import {
+	validateDraftRevision,
+	validateDraftUpdate
+} from '../src/lib/collaboration/validateDraftUpdate';
 import { hostedAppOrigin, validHostedSecret } from '../src/lib/collaboration/transportConfig';
 
 const hosted = process.env.COLLABORATION_SERVICE_MODE === 'hosted';
@@ -79,6 +82,11 @@ const visible = db.prepare(`
 	FROM drafts WHERE deleted = 0 AND (owner = ? OR id IN (SELECT draft FROM grants WHERE email = ?))
 `);
 const byId = db.prepare('SELECT owner, ownerEmail, state FROM drafts WHERE id = ? AND deleted = 0');
+const deletionTarget = db.prepare('SELECT owner FROM drafts WHERE id = ?');
+const tombstone = db.prepare(
+	"UPDATE drafts SET deleted = 1, source = 'deleted:' || id, state = X'' WHERE id = ? AND deleted = 0"
+);
+const clearGrants = db.prepare('DELETE FROM grants WHERE draft = ?');
 const updateOwner = db.prepare(
 	'UPDATE drafts SET ownerEmail = ? WHERE owner = ? AND ownerEmail <> ? AND deleted = 0'
 );
@@ -320,7 +328,15 @@ const server = new Server<Ticket>({
 					else {
 						const doc = new Y.Doc();
 						try {
-							Y.applyUpdate(doc, draft.state as Uint8Array);
+							try {
+								Y.applyUpdate(doc, draft.state as Uint8Array);
+								validateDraftRevision(doc);
+							} catch {
+								send(400, {
+									message: 'The shared draft contains invalid data. Check it and try again.'
+								});
+								throw null;
+							}
 							const model = new VerseDraft(doc);
 							const verses = model.verses.map(({ reference, translation }) => ({
 								reference,
@@ -397,6 +413,26 @@ const server = new Server<Ticket>({
 					).toString('base64url');
 					send(200, { token: `${payload}.${sign(payload)}` });
 				}
+			} else if (id && !action && method === 'DELETE') {
+				const target = deletionTarget.get(id);
+				if (!target) send(404);
+				else if (target.owner !== sub) send(403);
+				else {
+					db.exec('BEGIN');
+					try {
+						tombstone.run(id);
+						clearGrants.run(id);
+						db.exec('COMMIT');
+					} catch (error) {
+						db.exec('ROLLBACK');
+						throw error;
+					}
+					for (const connection of server.hocuspocus.documents.get(id)?.getConnections() ?? []) {
+						connection.sendStateless('access-ended');
+					}
+					server.hocuspocus.closeConnections(id);
+					send(200);
+				}
 			} else if (id) {
 				const draft = byId.get(id);
 				if (!draft) send(404);
@@ -430,16 +466,6 @@ const server = new Server<Ticket>({
 							grants.all(id).map(({ email }) => ({ email, role: 'editor' }))
 						);
 					}
-				} else if (!action && method === 'DELETE') {
-					db.prepare(
-						"UPDATE drafts SET deleted = 1, source = 'deleted:' || id, state = X'' WHERE id = ? AND owner = ?"
-					).run(id, sub);
-					db.prepare('DELETE FROM grants WHERE draft = ?').run(id);
-					for (const connection of server.hocuspocus.documents.get(id)?.getConnections() ?? []) {
-						connection.sendStateless('access-ended');
-					}
-					server.hocuspocus.closeConnections(id);
-					send(200);
 				} else send(405);
 			} else send(405);
 		} catch (error) {

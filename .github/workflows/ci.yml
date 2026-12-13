@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, staging ]
+    branches: [ main, staging, staging-collaboration ]
   pull_request:
     branches: [ main, staging ]
 
@@ -26,6 +26,7 @@ jobs:
       - run: npm run test:unit
         env:
           COLLABORATION_TEST_BUNDLE: '1'
+      - run: node --test ../lambda/collaboration/handler.test.mjs
 
   browser-tests:
     runs-on: ubuntu-latest

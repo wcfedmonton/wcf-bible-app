@@ -221,7 +221,7 @@
 		searchResults.value = [];
 		searchQuery.value = '';
 		viewingSearchResults.value = false;
-		shareSource = undefined;
+		void closeShare();
 	}
 
 	async function closeShare() {

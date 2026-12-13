@@ -82,3 +82,28 @@ test('whole-set deletion is a single gateway operation and preserves ownership d
 	assert.equal((await gateway!.deleteWholeSet(id)).status, 403);
 	assert.equal(requests, 1);
 });
+
+test('publication confirmation must match every verse and its position', async () => {
+	const gateway = atomicSetGateway(endpoint, 'test', async (_url, init) => {
+		const { set } = JSON.parse(String(init?.body));
+		set.verses.pop();
+		return Response.json({ set });
+	});
+	assert.equal((await gateway!.publish(snapshot)).status, 502);
+
+	const reordered = atomicSetGateway(endpoint, 'test', async (_url, init) => {
+		const { set } = JSON.parse(String(init?.body));
+		set.verses.reverse();
+		return Response.json({ set });
+	});
+	assert.equal((await reordered!.publish(snapshot)).status, 200);
+});
+
+test('a retry after deletion is terminal for that publication ID', async () => {
+	const gateway = atomicSetGateway(
+		endpoint,
+		'test',
+		async () => new Response(null, { status: 410 })
+	);
+	assert.equal((await gateway!.publish(snapshot)).status, 410);
+});

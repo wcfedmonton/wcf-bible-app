@@ -22,6 +22,8 @@
 	let email = $state('');
 	let pending = $state(false);
 	let failure = $state('');
+	let announcement = $state('');
+	let emailField = $state<HTMLInputElement>();
 
 	async function readAccess() {
 		const response = await fetch(`/api/local-drafts/${source.id}/access`);
@@ -29,6 +31,7 @@
 		people = await response.json();
 	}
 	onMount(() => {
+		if (owner) emailField?.focus();
 		if (shared)
 			void readAccess().catch(() => {
 				failure = 'Could not load access. Try again.';
@@ -39,6 +42,7 @@
 		if (pending) return;
 		pending = true;
 		failure = '';
+		announcement = '';
 		try {
 			const response = await fetch(
 				shared ? `/api/local-drafts/${source.id}/access` : '/api/local-drafts',
@@ -53,6 +57,7 @@
 			if (shared) {
 				people = [...people.filter(({ role }) => role === 'owner'), ...result];
 				email = '';
+				announcement = method === 'DELETE' ? 'Editor removed.' : 'Editor access confirmed.';
 			} else {
 				onCreate(result);
 			}
@@ -63,6 +68,12 @@
 		}
 	}
 </script>
+
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape' && !pending) onClose();
+	}}
+/>
 
 <Modal
 	modalTitle="Share Verse Set"
@@ -111,6 +122,7 @@
 				type="email"
 				required
 				maxlength="254"
+				bind:this={emailField}
 				bind:value={email}
 				class="mb-2 h-11 w-full rounded border border-border_accent bg-light_grey/8 px-3 outline-none"
 			/>
@@ -122,4 +134,5 @@
 		</form>
 	{/if}
 	{#if failure}<p role="alert" class="text-error_red">{failure}</p>{/if}
+	<p aria-live="polite" class="sr-only">{announcement}</p>
 </Modal>

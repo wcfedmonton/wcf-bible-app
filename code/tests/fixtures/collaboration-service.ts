@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { backupCollaboration } from '../../scripts/backup-collaboration';
 
@@ -25,6 +26,19 @@ export async function collaborationService(origin: string, request: APIRequestCo
 		url,
 		secret,
 		stop,
+		failDraftSaves(fail: boolean) {
+			const db = new DatabaseSync(database);
+			try {
+				db.exec(
+					fail
+						? `CREATE TRIGGER reject_draft_save BEFORE UPDATE OF state ON drafts
+							WHEN NEW.deleted = 0 BEGIN SELECT RAISE(ABORT, 'Simulated storage failure'); END`
+						: 'DROP TRIGGER IF EXISTS reject_draft_save'
+				);
+			} finally {
+				db.close();
+			}
+		},
 		async start(enabled = true) {
 			child = spawn(process.execPath, ['--import', 'tsx', 'scripts/local-collaboration.ts'], {
 				env: {
