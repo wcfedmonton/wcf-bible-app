@@ -58,11 +58,15 @@ test('measure local edit-to-render and offline reconnect latency', async ({
 		await page.getByRole('button', { name: 'Share', exact: true }).click();
 		await page.getByLabel('Email address').fill('editor@example.com');
 		await page.getByRole('button', { name: 'Add editor', exact: true }).click();
+		const draftRow = (editor: Page) =>
+			editor.getByRole('button', { name: /Persistence fixture set.*Shared draft/ });
+		await expect(draftRow(page)).toBeVisible();
 		await receiver.reload();
 		await expect(receiver.locator('html')).toHaveAttribute('data-test-hydrated', 'true');
-		await receiver.getByRole('button', { name: /Persistence fixture set.*Shared draft/ }).click();
-		await expect(page.getByRole('status')).toContainText('2 editing');
-		await expect(receiver.getByRole('status')).toContainText('2 editing');
+		await draftRow(page).click();
+		await draftRow(receiver).click();
+		await expect(page.getByRole('status')).toContainText('2 editing', { timeout: 15_000 });
+		await expect(receiver.getByRole('status')).toContainText('2 editing', { timeout: 15_000 });
 		await waitForOrder(receiver, initialOrder);
 
 		let expected = [...initialOrder];

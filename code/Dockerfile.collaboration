@@ -4,12 +4,12 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY scripts ./scripts
 COPY src/lib ./src/lib
-RUN npm run build:collaboration && npm prune --omit=dev --ignore-scripts
+RUN npm run build:collaboration -- --packages=bundle --external:bufferutil --external:utf-8-validate \
+  --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);'
 
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production COLLABORATION_SERVICE_MODE=hosted COLLABORATION_SERVICE_BIND=0.0.0.0 COLLABORATION_SERVICE_DB=/data/collaboration.sqlite
-COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist-collaboration/service.mjs ./service.mjs
 COPY --from=build /app/dist-collaboration/backup.mjs ./backup.mjs
 RUN mkdir /data && chown node:node /data

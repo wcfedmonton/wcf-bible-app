@@ -52,6 +52,7 @@
 				<Button
 					prompt="Share"
 					icon=""
+					keepFocusable
 					disabledCondition={drafts.isDraft(id.value) && !drafts.canSearch(id.value)}
 					eventHandler={(event: MouseEvent) =>
 						onShare?.(selectedVerseSet!, event.currentTarget as HTMLElement)}

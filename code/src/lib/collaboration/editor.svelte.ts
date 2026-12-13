@@ -1,4 +1,5 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
+import { SvelteDate, SvelteMap } from 'svelte/reactivity';
 import * as Y from 'yjs';
 import { fetchVerse } from '$lib/bible/chapterServices';
 import { Verse } from '$lib/Verse';
@@ -31,7 +32,7 @@ export class DraftEditor {
 
 	register(draft: LocalDraft) {
 		this.rooms[draft.id] = draft;
-		return new VerseSet(draft.id, draft.name, getDate(new Date(draft.lastEdited)), []);
+		return new VerseSet(draft.id, draft.name, getDate(new SvelteDate(draft.lastEdited)), []);
 	}
 
 	isDraft(id: string) {
@@ -70,7 +71,7 @@ export class DraftEditor {
 		if (!room) return;
 		const doc = new Y.Doc();
 		const model = new VerseDraft(doc);
-		const texts = new Map<string, string | null>();
+		const texts = new SvelteMap<string, string | null>();
 		const requests = new AbortController();
 		let online = false;
 		let disposed = false;
@@ -79,6 +80,7 @@ export class DraftEditor {
 		let revision = 0;
 		let confirmation: string | undefined;
 		let saveFailed = false;
+		let saveRetry: ReturnType<typeof setTimeout> | undefined;
 		let provider: HocuspocusProvider | undefined;
 		let lastEdited = room.lastEdited;
 		this.active = { id, draft: model };
@@ -112,7 +114,7 @@ export class DraftEditor {
 					entryId
 				);
 			});
-			render(new VerseSet(id, model.name, getDate(new Date(lastEdited)), rows));
+			render(new VerseSet(id, model.name, getDate(new SvelteDate(lastEdited)), rows));
 		};
 
 		const updateStatus = () => {
@@ -191,7 +193,7 @@ export class DraftEditor {
 						saveFailed = false;
 						confirmation = undefined;
 					}
-					lastEdited = new Date().toISOString();
+					lastEdited = new SvelteDate().toISOString();
 					// The provider tracks this update later in the same Yjs event.
 					// Request the server save only after its unsynced counter reflects it.
 					queueMicrotask(() => {
@@ -245,6 +247,11 @@ export class DraftEditor {
 						} else if (confirmation && payload === `failed:${confirmation}`) {
 							confirmation = undefined;
 							saveFailed = true;
+							clearTimeout(saveRetry);
+							saveRetry = setTimeout(() => {
+								saveFailed = false;
+								updateStatus();
+							}, 2000);
 						}
 						updateStatus();
 					},
@@ -259,6 +266,7 @@ export class DraftEditor {
 
 		return () => {
 			disposed = true;
+			clearTimeout(saveRetry);
 			requests.abort();
 			provider?.destroy();
 			doc.destroy();

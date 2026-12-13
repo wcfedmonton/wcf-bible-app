@@ -57,16 +57,35 @@ export function atomicSetGateway(endpoint: string, token: string, requestFetch =
 			if (response?.status === 401 || response?.status === 403) {
 				return failure('The verse-set gateway denied publication.', response.status);
 			}
+			if (response?.status === 410)
+				return failure(
+					'The previously published copy was deleted. Choose Publish set again to create a new copy.',
+					410
+				);
 			if (!response?.ok)
 				return failure(
 					'Could not confirm the published set. Retry to reuse the same snapshot.',
 					502
 				);
 			const parsed = persistedSet.safeParse((await response.json().catch(() => null))?.set);
+			const ordered = parsed.success
+				? [...parsed.data.verses].sort((a, b) => a.orderId - b.orderId)
+				: [];
 			if (
 				!parsed.success ||
 				parsed.data.id !== id ||
-				parsed.data.verses.some((verse) => verse.verseSetId !== id)
+				parsed.data.name !== set.name ||
+				ordered.length !== set.verses.length ||
+				ordered.some((verse, index) => {
+					const expected = set.verses[index];
+					return (
+						verse.verseSetId !== id ||
+						verse.orderId !== expected.orderId ||
+						verse.verseReference !== expected.verseReference ||
+						verse.translation !== expected.translation ||
+						verse.text !== expected.text
+					);
+				})
 			) {
 				return failure(
 					'The gateway returned an invalid publication response. Retry to confirm the snapshot.',

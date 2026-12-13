@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Managed TLS and private CloudFront ingress for the staging Logos sync host
+
+Parameters:
+  InstanceId:
+    Type: AWS::EC2::Instance::Id
+  OriginPrivateDns:
+    Type: String
+
+Resources:
+  PrivateOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: logos-staging-sync
+        Arn: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}
+        HTTPPort: 80
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+  Edge:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Logos collaboration staging WSS and control API
+        Enabled: true
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: staging-sync
+            DomainName: !Ref OriginPrivateDns
+            VpcOriginConfig:
+              VpcOriginId: !GetAtt PrivateOrigin.Id
+        DefaultCacheBehavior:
+          TargetOriginId: staging-sync
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+Outputs:
+  SyncDomain:
+    Value: !GetAtt Edge.DomainName
+  DistributionId:
+    Value: !Ref Edge
